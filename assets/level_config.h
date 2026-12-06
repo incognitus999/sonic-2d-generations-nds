@@ -20,7 +20,6 @@ extern const ScaleInfo scales[NUM_SCALES];
 /* colision y fisica siempre en resolucion original */
 #define NAT_W 6000
 #define NAT_H 984
-#define LVL_COLSTRIDE 750
 #define NAT_START_X 632
 #define NAT_START_Y 552
 #define NAT_FOOT 14
@@ -47,6 +46,6 @@ extern const unsigned char music_data[];
 #define ANIM_SKID_START 34
 #define ANIM_SKID_LEN 1
 #define SPR_NFRAMES 35
-extern const unsigned char level_col[];
+extern const unsigned short col_start[], col_runs[];
 extern const unsigned short pcol_start[], pcol_y[];
 #endif

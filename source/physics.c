@@ -38,7 +38,12 @@ int lvl_solid(int nx, int ny) {
     int x = nx, y = ny;
     if (x < 0 || x >= NAT_W) return 1;
     if (y < 0 || y >= NAT_H) return 0;
-    return (level_col[y * LVL_COLSTRIDE + (x >> 3)] >> (x & 7)) & 1;
+    /* la colision se guarda por columnas, como tramos solidos [y0, y1) */
+    for (int i = col_start[x]; i < col_start[x + 1]; i += 2) {
+        if (y < col_runs[i]) return 0;
+        if (y < col_runs[i + 1]) return 1;
+    }
+    return 0;
 }
 
 /* plataformas: solo su borde superior es solido (se atraviesan desde abajo y por los lados) */
