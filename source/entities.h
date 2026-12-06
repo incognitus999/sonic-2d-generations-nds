@@ -5,7 +5,7 @@
 
 typedef struct { int x, y, taken; } RingE;
 typedef struct { int x8, y8, xs, alive, mode, timer; } MotoE;
-typedef struct { int x, y, timer; } SpringE;
+typedef struct { int x, y, timer, strength; } SpringE;
 
 extern RingE   g_rings[];
 extern MotoE   g_motos[];

@@ -5,14 +5,15 @@ typedef struct { int dim, w, h, bx0, by0, n; const unsigned char *frames; } SprG
 #define G_RING 1
 #define G_MOTO 2
 #define G_SPRING 3
+#define G_AURA 4
 typedef struct {
     int q;                       /* escala en cuartos: 4 = 100%, 3 = 75%, 2 = 50% */
-    int w, h, tw, th, ntiles, skytile;
+    int w, h, tw, th, ntiles[3], skyEntry;
     const unsigned short *pal;
-    const unsigned char *tiles;
-    const unsigned short *map;
+    const unsigned char *tiles[3];  /* tres capas de fondo (BG0..BG2) */
+    const unsigned short *map;      /* bits 0-9 tile, 10 giro H, 11 giro V, 12-13 capa */
     const unsigned short *sprPal;
-    SprGroup g[4];
+    SprGroup g[5];
 } ScaleInfo;
 #define NUM_SCALES 3
 extern const ScaleInfo scales[NUM_SCALES];
@@ -27,7 +28,10 @@ extern const ScaleInfo scales[NUM_SCALES];
 #define NUM_RINGS 24
 #define NUM_MOTOS 4
 #define NUM_SPRINGS 1
-extern const short ent_rings[][2], ent_motos[][2], ent_springs[][2];
+#define NUM_LOOPS 1
+extern const short ent_rings[][2], ent_motos[][2], ent_springs[][3], ent_loops[][3], sin_tab[257];
+extern const int music_size, music_freq;
+extern const unsigned char music_data[];
 #define ANIM_IDLE_START 0
 #define ANIM_IDLE_LEN 1
 #define ANIM_WALK_START 1

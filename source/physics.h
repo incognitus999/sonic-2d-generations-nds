@@ -7,6 +7,8 @@
 #define IN_JUMP  8
 #define IN_BOOST 16
 
+#include "sfx.h"
+
 typedef struct {
     int x, y;          /* posicion en pixeles del juego original, punto fijo 8.8 */
     int xs, ys;        /* velocidad, punto fijo 8.8 */
@@ -20,6 +22,8 @@ typedef struct {
     int hurt, invinc;  /* cuadros de retroceso / invencibilidad */
     int rings;
     int dead;
+    int loop, loopIdx, loopA8, loopDir; /* recorriendo un loop */
+    int boostSnd;      /* estado del sonido de boost */
 } Player;
 
 void player_init(Player *p);

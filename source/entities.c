@@ -21,7 +21,7 @@ void entities_init(void) {
         if (s >= 0) m->y8 = (s - MOTO_FOOT) << 8;
     }
     for (int i = 0; i < NUM_SPRINGS; i++) {
-        g_springs[i].x = ent_springs[i][0]; g_springs[i].y = ent_springs[i][1]; g_springs[i].timer = 0;
+        g_springs[i].x = ent_springs[i][0]; g_springs[i].y = ent_springs[i][1]; g_springs[i].timer = 0; g_springs[i].strength = ent_springs[i][2];
     }
 }
 
@@ -39,7 +39,7 @@ void entities_update(Player *p) {
         RingE *r = &g_rings[i];
         if (r->taken) continue;
         if (absi(px - r->x) < 20 && absi(py - r->y) < 28) {
-            r->taken = 1; p->rings++; gaugeUp(p, 2 * 256);
+            r->taken = 1; p->rings++; gaugeUp(p, 2 * 256); sfx_play(SFX_RING);
         }
     }
 
@@ -49,7 +49,7 @@ void entities_update(Player *p) {
         if (s->timer > 0) s->timer--;
         if (absi(px - s->x) < 20 && p->ys >= 0 &&
             py + NAT_FOOT >= s->y - 16 && py + NAT_FOOT <= s->y + 12) {
-            p->ys = -9 * 256; p->ground = 0; p->jumped = 0; p->airAct = 0; p->airUsed = 0;
+            p->ys = -s->strength * 256; p->ground = 0; sfx_play(SFX_SPRING); p->jumped = 0; p->airAct = 0; p->airUsed = 0;
             p->stomp = 0; s->timer = 20;
         }
     }
@@ -89,14 +89,14 @@ void entities_update(Player *p) {
         /* contacto con Sonic */
         if (absi(px - mx) < 20 && absi(py - my) < 28) {
             if (player_attacking(p)) {
-                m->alive = 0; gaugeUp(p, 10 * 256);
+                m->alive = 0; gaugeUp(p, 10 * 256); sfx_play(SFX_KILL);
                 if (!p->ground) {
                     if (p->airAct == 1) { p->ys = -5 * 256; p->airAct = 0; p->airUsed = 0; p->jumped = 1; }
                     else if (p->stomp != 1) p->ys = -4 * 256;
                 }
             } else if (p->invinc == 0 && p->hurt == 0) {
                 if (p->rings > 0) {
-                    p->rings = 0; p->hurt = 40; p->invinc = 120;
+                    p->rings = 0; p->hurt = 40; p->invinc = 120; sfx_play(SFX_HURT);
                     p->ys = -4 * 256; p->xs = (px < mx ? -2 : 2) * 256; p->ground = 0;
                     p->airAct = 0; p->boost = 0; p->stomp = 0;
                 } else p->dead = 1;

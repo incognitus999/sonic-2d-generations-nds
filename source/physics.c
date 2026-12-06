@@ -25,6 +25,8 @@
 #define AIRDASHSPD 2304  /* 9.0 */
 #define STOMPSPD  2560   /* 10.0 */
 
+#define LOOPMIN   1280   /* 5.0: velocidad minima para entrar a un loop */
+
 #define WR        9      /* medio ancho */
 #define SENS      5      /* sensores de pies a +-5 */
 #define UPLIM     10
@@ -78,10 +80,12 @@ void player_init(Player *p) {
     p->stomp = p->stompTimer = 0;
     p->hurt = p->invinc = 0;
     p->rings = 0; p->dead = 0;
+    p->loop = p->loopIdx = p->loopA8 = p->loopDir = 0;
+    p->boostSnd = 0;
 }
 
 int player_attacking(const Player *p) {
-    return (!p->ground && p->jumped) || p->rolling || p->boost || p->airAct != 0 || p->stomp == 1;
+    return p->loop || (!p->ground && p->jumped) || p->rolling || p->boost || p->airAct != 0 || p->stomp == 1;
 }
 
 /* Ajusta la altura a la superficie bajo los pies. Devuelve 1 si hay suelo. */
@@ -115,9 +119,65 @@ static int slopeAt(const Player *p) {
     return (dy * 256) / (absi(dy) + 16);
 }
 
+static void animate(Player *p, int dir) {
+    int a, sp = absi(p->xs), spd, len;
+    if (p->loop) { len = ANIM_JUMP_LEN; spd = 115; a = 4; }
+    else if (p->hurt || p->stomp) { len = ANIM_FALL_LEN; spd = 0; a = 5; }
+    else if (!p->ground) {
+        if (p->jumped || p->airAct) { len = ANIM_JUMP_LEN; spd = 90; a = 4; }
+        else { len = ANIM_FALL_LEN; spd = 0; a = 5; }
+    } else if (p->rolling) {
+        len = ANIM_JUMP_LEN; spd = 77; a = 4;
+    } else if (p->boost) {
+        len = ANIM_FAST_LEN; spd = 115; a = 3;
+    } else if (dir != 0 && ((dir > 0 && p->xs < -1024) || (dir < 0 && p->xs > 1024))) {
+        len = ANIM_SKID_LEN; spd = 0; a = 6;
+    } else if (sp < 38) {
+        len = ANIM_IDLE_LEN; spd = 0; a = 0;
+    } else if (sp <= 1280) {
+        len = ANIM_WALK_LEN; spd = 44; a = 1;
+    } else if (sp <= 2000) {
+        len = ANIM_RUN_LEN; spd = 44; a = 2;
+    } else if (sp <= 2560) {
+        len = ANIM_RUN_LEN; spd = 90; a = 2;
+    } else {
+        len = ANIM_FAST_LEN; spd = 90; a = 3;
+    }
+    if (a != p->anim) { p->anim = a; p->animPos = 0; }
+    p->animPos += spd;
+    p->animPos = p->animPos % (len << 8);
+}
+
+/* recorrido de un loop: sigue una circunferencia a la velocidad actual (sin fallar con el boost) */
+static void loopStep(Player *p) {
+    const short *L = ent_loops[p->loopIdx];
+    int cx = L[0], cy = L[1], R = L[2];
+    int dir = p->loopDir;
+    int sp = absi(p->xs);
+    int C = R * 6283 / 1000;
+    int i, fr, j, sn, cs;
+    if (p->boost) { sp += (sp < 8 * 256) ? 96 : 18; if (sp > BOOSTSPD) sp = BOOSTSPD; }
+    if (sp < 1024) sp = 1024;
+    p->xs = dir * sp; p->ys = 0;
+    p->loopA8 += dir * (sp * 256 / C);
+    if ((dir > 0 && p->loopA8 >= 65536) || (dir < 0 && p->loopA8 <= 0)) {
+        p->loop = 0; p->ground = 1; p->jumped = 0;
+        p->x = (cx + dir * 6) << 8; p->y = (cy + R) << 8;
+        snapGround(p);
+        p->faceLeft = dir < 0;
+        return;
+    }
+    i = (p->loopA8 >> 8) & 255; fr = p->loopA8 & 255; j = (i + 64) & 255;
+    sn = sin_tab[i] + (((sin_tab[i + 1] - sin_tab[i]) * fr) >> 8);
+    cs = sin_tab[j] + (((sin_tab[j + 1] - sin_tab[j]) * fr) >> 8);
+    p->x = (cx + ((R * sn) >> 8)) << 8;
+    p->y = (cy + ((R * cs) >> 8)) << 8;
+}
+
 void player_update(Player *p, unsigned held, unsigned pressed) {
     int dir;
     int sgn;
+    int x0;
 
     if (p->invinc > 0) p->invinc--;
     if (p->hurt > 0) {
@@ -131,7 +191,7 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
 
     /* ---- boost ---- */
     if ((pressed & IN_BOOST) && p->gauge > 0 && !p->boost && !p->stomp && !p->hurt) {
-        p->boost = 1;
+        p->boost = 1; sfx_play(SFX_BOOST);
         if (absi(p->xs) < BOOSTSTART) p->xs = sgn * BOOSTSTART;
     }
     if (p->boost) {
@@ -139,9 +199,18 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
         else { p->gauge -= BOOSTDRAIN; if (p->gauge < 0) p->gauge = 0; }
     }
 
+    if (p->boost != p->boostSnd) { p->boostSnd = p->boost; sfx_boost_loop(p->boost); }
+
+    if (p->loop) {
+        loopStep(p);
+        animate(p, dir);
+        return;
+    }
+    x0 = p->x >> 8;
+
     if (p->ground) {
         p->jumped = 0; p->airAct = 0; p->airUsed = 0;
-        if (p->stomp == 1) { p->stomp = 2; p->stompTimer = 18; p->xs = 0; }
+        if (p->stomp == 1) { p->stomp = 2; p->stompTimer = 18; p->xs = 0; sfx_play(SFX_STOMPLAND); }
 
         if (p->stomp == 2) {
             p->xs = 0; p->rolling = 0;
@@ -178,11 +247,12 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
 
         if ((pressed & IN_JUMP) && p->stomp != 2) {
             p->ys = -JUMPSPD; p->ground = 0; p->jumped = 1; p->rolling = 0;
+            sfx_play(SFX_JUMP);
         }
     } else {
         /* acciones aereas */
         if ((pressed & IN_DOWN) && !p->stomp && !p->hurt) {
-            p->stomp = 1; p->airAct = 0; p->boost = 0; p->xs = 0;
+            p->stomp = 1; p->airAct = 0; p->boost = 0; p->xs = 0; sfx_play(SFX_STOMP);
         }
         if ((pressed & IN_JUMP) && p->airAct == 0 && !p->airUsed && !p->stomp && !p->hurt) {
             int best = -1, bd = HOMINGRANGE * HOMINGRANGE;
@@ -195,8 +265,8 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
                 if (d2 < bd) { bd = d2; best = i; }
             }
             p->airUsed = 1;
-            if (best >= 0) { p->airAct = 1; p->target = best; p->airTimer = 0; p->boost = 0; }
-            else { p->airAct = 2; p->airTimer = 15; p->xs = (p->faceLeft ? -1 : 1) * AIRDASHSPD; p->ys = 0; }
+            if (best >= 0) { p->airAct = 1; p->target = best; p->airTimer = 0; p->boost = 0; sfx_play(SFX_HOMING); }
+            else { p->airAct = 2; p->airTimer = 15; p->xs = (p->faceLeft ? -1 : 1) * AIRDASHSPD; p->ys = 0; sfx_play(SFX_HOMING); }
         }
 
         if (p->stomp == 1) {
@@ -245,6 +315,21 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
         }
     }
 
+    /* entrada a un loop: cruzar su centro, en el suelo y con velocidad suficiente */
+    if (p->ground && !p->hurt && absi(p->xs) >= LOOPMIN) {
+        int x1 = p->x >> 8, py = p->y >> 8;
+        for (int i = 0; i < NUM_LOOPS; i++) {
+            int cx = ent_loops[i][0], cy = ent_loops[i][1], R = ent_loops[i][2];
+            int cross = (p->xs > 0 && x0 < cx && x1 >= cx) || (p->xs < 0 && x0 > cx && x1 <= cx);
+            if (cross && absi(py - (cy + R)) < 24) {
+                p->loop = 1; p->loopIdx = i; p->loopDir = p->xs > 0 ? 1 : -1;
+                p->loopA8 = p->xs > 0 ? 0 : 65536;
+                p->rolling = 0; p->boost = p->boost;
+                break;
+            }
+        }
+    }
+
     /* movimiento vertical en el aire, 1 px por paso */
     if (!p->ground) {
         int steps = (absi(p->ys) >> 8) + 1;
@@ -273,34 +358,7 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
     /* caer al vacio */
     if ((p->y >> 8) > NAT_H + 120) p->dead = 1;
 
-    /* ---- animacion ---- */
-    {
-        int a, sp = absi(p->xs), spd, len;
-        if (p->hurt || p->stomp) { len = ANIM_FALL_LEN; spd = 0; a = 5; }
-        else if (!p->ground) {
-            if (p->jumped || p->airAct) { len = ANIM_JUMP_LEN; spd = 90; a = 4; }
-            else { len = ANIM_FALL_LEN; spd = 0; a = 5; }
-        } else if (p->rolling) {
-            len = ANIM_JUMP_LEN; spd = 77; a = 4;
-        } else if (p->boost) {
-            len = ANIM_FAST_LEN; spd = 115; a = 3;
-        } else if (dir != 0 && ((dir > 0 && p->xs < -1024) || (dir < 0 && p->xs > 1024))) {
-            len = ANIM_SKID_LEN; spd = 0; a = 6;
-        } else if (sp < 38) {
-            len = ANIM_IDLE_LEN; spd = 0; a = 0;
-        } else if (sp <= 1280) {
-            len = ANIM_WALK_LEN; spd = 44; a = 1;
-        } else if (sp <= 2000) {
-            len = ANIM_RUN_LEN; spd = 44; a = 2;
-        } else if (sp <= 2560) {
-            len = ANIM_RUN_LEN; spd = 90; a = 2;
-        } else {
-            len = ANIM_FAST_LEN; spd = 90; a = 3;
-        }
-        if (a != p->anim) { p->anim = a; p->animPos = 0; }
-        p->animPos += spd;
-        p->animPos = p->animPos % (len << 8);
-    }
+    animate(p, dir);
 }
 
 int player_frame(const Player *p) {
