@@ -1,4 +1,4 @@
-// Sonic Generations 2D (DS) - Acto 2 (Green Hill, Sonic Moderno), primer tramo
+// Sonic Generations 2D (DS) - Acto 2 (Green Hill, Sonic Moderno), nivel completo por tramos
 // SELECT cambia el zoom: 100% -> 75% -> 50%
 #include <nds.h>
 #include <stdio.h>
@@ -16,12 +16,24 @@ extern void music_start(void);
 
 static u16 *mapPtr[3];
 static int bgId[3];
-static u16 *gfxSonic, *gfxRing[8], *gfxMoto[6], *gfxSpring[2], *gfxAura[4];
+static u16 *gfxSonic, *gfxRing[8], *gfxMoto[6], *gfxSpring[2], *gfxAura[4], *gfxChopper[2], *gfxBuzzer[2], *gfxSpinner[4];
 static int scaleIdx = 0;
 static int curFrame = -1;
 static int prevTx = -9999, prevTy = -9999;
 static int oamN;
 static int camLook = 0;
+// si Sonic se ve inclinado hacia el lado contrario a la superficie, cambiar este valor a -1
+#define ROT_SIGN 1
+
+// ---- vigilante: si el juego se cuelga, escribe en pantalla en que paso estaba ----
+static volatile int hbCount = 0, hbSeen = 0, hbStall = 0;
+static const char *volatile dbgStage = "inicio";
+static void vblankWatch(void) {
+    if (hbCount == hbSeen) {
+        if (++hbStall == 150) iprintf("\x1b[18;0HCOLGADO en: %s      ", dbgStage);
+    } else { hbSeen = hbCount; hbStall = 0; }
+}
+#define STAGE(s) (dbgStage = (s))
 static int stepRow = 14;
 
 // ---- tramos del nivel (se leen de la ROM mientras se juega) ----
@@ -79,7 +91,7 @@ static void makeCurrent(int idx) {
     nextSeg = -1; nextReady = 0; pendingSwap = -1;
     curSeg = idx;
     segTx0 = segCur.sx0 >> 3;
-    lvl_use_collision(segCur.cstart, segCur.cruns, segCur.pstart, segCur.py, segCur.cx0, segCur.cnx);
+    lvl_use_collision(segCur.cstart, segCur.cruns, segCur.pstart, segCur.py, segCur.rstart, segCur.rruns, segCur.cx0, segCur.cnx);
     prevTx = prevTy = -9999;
 }
 
@@ -92,13 +104,16 @@ static void activateSegment(int idx) {
     makeCurrent(idx);
 }
 
-static SpriteSize szEnum(int dim) {
-    return dim == 16 ? SpriteSize_16x16 : (dim == 32 ? SpriteSize_32x32 : SpriteSize_64x64);
+static SpriteSize szEnum(int w, int h) {
+    if (w == 8)  return h == 8 ? SpriteSize_8x8 : (h == 16 ? SpriteSize_8x16 : SpriteSize_8x32);
+    if (w == 16) return h == 8 ? SpriteSize_16x8 : (h == 16 ? SpriteSize_16x16 : SpriteSize_16x32);
+    if (w == 32) return h == 8 ? SpriteSize_32x8 : (h == 16 ? SpriteSize_32x16 : (h == 32 ? SpriteSize_32x32 : SpriteSize_32x64));
+    return h == 32 ? SpriteSize_64x32 : SpriteSize_64x64;
 }
 
 // copia un cuadro guardado (solo sus tiles utiles) a la memoria de sprites de la DS
 static void loadFrame(u16 *gfx, const SprGroup *g, int f) {
-    int tw = g->tw, th = g->th, tb = g->dim >> 3;
+    int tw = g->tw, th = g->th, tb = g->dw >> 3;
     const u8 *src = g->frames + f * tw * th * 64;
     for (int ty = 0; ty < th; ty++)
         dmaCopy(src + ty * tw * 64, (u8 *)gfx + ty * tb * 64, tw * 64);
@@ -106,7 +121,7 @@ static void loadFrame(u16 *gfx, const SprGroup *g, int f) {
 
 static void loadGroup(u16 **gfxs, int n, const SprGroup *g) {
     for (int i = 0; i < n; i++) {
-        dmaFillWords(0, gfxs[i], g->dim * g->dim);
+        dmaFillWords(0, gfxs[i], g->dw * g->dh);
         loadFrame(gfxs[i], g, i);
     }
 }
@@ -119,7 +134,10 @@ static void applyScale(int k) {
     loadGroup(gfxMoto, 6, &s->g[G_MOTO]);
     loadGroup(gfxSpring, 2, &s->g[G_SPRING]);
     loadGroup(gfxAura, 4, &s->g[G_AURA]);
-    dmaFillWords(0, gfxSonic, s->g[G_SONIC].dim * s->g[G_SONIC].dim);
+    loadGroup(gfxChopper, 2, &s->g[G_CHOPPER]);
+    loadGroup(gfxBuzzer, 2, &s->g[G_BUZZER]);
+    loadGroup(gfxSpinner, 4, &s->g[G_SPINNER]);
+    dmaFillWords(0, gfxSonic, s->g[G_SONIC].dw * s->g[G_SONIC].dh);
     curFrame = -1;
     prevTx = prevTy = -9999;
     static const char *names[3] = { "100% (tamano real)", "75% (intermedio)  ", "50% (mitad)       " };
@@ -133,8 +151,9 @@ static void redrawMap(int camx, int camy) {
         for (int tx = tx0; tx <= tx0 + 32; tx++) {
             u16 t = (u16)segCur.sky;
             int lx = tx - segTx0;
-            if (lx >= 0 && lx < segCur.tw && ty >= 0 && ty < segCur.th)
-                t = segCur.map[ty * segCur.tw + lx];
+            int ly = ty - segCur.ty0;
+            if (lx >= 0 && lx < segCur.tw && ly >= 0 && ly < segCur.th)
+                t = segCur.map[ly * segCur.tw + lx];
             writeCell(tx, ty, t);
         }
     }
@@ -144,17 +163,41 @@ static void redrawMap(int camx, int camy) {
 // dibuja un sprite con su origen en la posicion (wx,wy) en pixeles originales
 static void drawSprite(const SprGroup *g, u16 *gfx, int wx, int wy, int q, int camx, int camy, int flip) {
     int sx = ((wx * q) >> 2) - camx, sy = ((wy * q) >> 2) - camy;
-    int ox = flip ? (sx - g->bx0 - g->dim + 1) : (sx + g->bx0);
+    int ox = flip ? (sx - g->bx0 - g->dw + 1) : (sx + g->bx0);
     int oy = sy + g->by0;
-    if (ox <= -g->dim || ox >= 256 || oy <= -g->dim || oy >= 192 || oamN >= 127) return;
-    oamSet(&oamMain, oamN++, ox, oy, 0, 0, szEnum(g->dim), SpriteColorFormat_256Color, gfx,
+    if (ox <= -g->dw || ox >= 256 || oy <= -g->dh || oy >= 192 || oamN >= 127) return;
+    oamSet(&oamMain, oamN++, ox, oy, 0, 0, szEnum(g->dw, g->dh), SpriteColorFormat_256Color, gfx,
            -1, false, false, flip ? true : false, false, false);
+}
+
+// tramo que le toca a una posicion (con los cambios en la mitad de las zonas compartidas)
+static int segFor(int nx) {
+    for (int i = 0; i < NUM_SEGS - 1; i++) if (nx < seg_swap[i]) return i;
+    return NUM_SEGS - 1;
+}
+
+// prueba: salta hacia delante hasta el primer anillo que quede mas alla de 1800 px;
+// si ya no hay anillos, al siguiente punto de control y por ultimo a la meta
+static void warpAhead(Player *pl) {
+    int px = pl->x >> 8, tx = -1, ty = 0;
+    for (int i = 0; i < NUM_RINGS && tx < 0; i++)
+        if (g_rings[i].x > px + 1800) { tx = g_rings[i].x; ty = g_rings[i].y; }
+    if (tx < 0) {
+        for (int i = 0; i < NUM_WAYPOINTS && tx < 0; i++)
+            if (ent_checks[i][0] > px + 300) { tx = ent_checks[i][0]; ty = ent_checks[i][1] - 40; }
+    }
+    if (tx < 0) return;
+    pl->x = tx << 8; pl->y = ty << 8;
+    pl->xs = pl->ys = 0; pl->ground = 0; pl->loop = pl->light = pl->boost = pl->grind = 0; pl->airAct = 0; pl->stomp = 0;
+    pl->invinc = 60;
+    pl->safeX[0] = pl->safeX[1] = tx; pl->safeY[0] = pl->safeY[1] = ty;
+    activateSegment(segFor(tx));
 }
 
 int main(int argc, char **argv) {
     consoleDemoInit();   // pantalla de abajo: texto
     iprintf("Sonic Generations 2D (DS)\nActo 2 - Green Hill (Modern)\n\n");
-    iprintf("Cruz: mover  A: saltar\nB (mantener): boost\nA en el aire: homing/impulso\nAbajo en el aire: stomp\nAbajo corriendo: deslizar\nArriba/Abajo quieto: mirar\nR: light speed dash\nSELECT: cambiar zoom\n");
+    iprintf("Cruz: mover  A: saltar\nB (mantener): boost\nA en el aire: homing/impulso\nAbajo en el aire: stomp\nAbajo corriendo: deslizar\nArriba/Abajo quieto: mirar\nR: light speed dash\nSELECT: zoom  START: saltar\n");
 
     STEP("1 consola");
     videoSetMode(MODE_0_2D | DISPLAY_BG0_ACTIVE | DISPLAY_BG1_ACTIVE | DISPLAY_BG2_ACTIVE |
@@ -171,11 +214,15 @@ int main(int argc, char **argv) {
 
     STEP("3 fondos");
     oamInit(&oamMain, SpriteMapping_1D_64, false);   /* 64 bytes: direccion hasta 64 KB (banco E) */
-    gfxSonic = oamAllocateGfx(&oamMain, SpriteSize_64x64, SpriteColorFormat_256Color);
-    for (int i = 0; i < 8; i++) gfxRing[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
-    for (int i = 0; i < 6; i++) gfxMoto[i] = oamAllocateGfx(&oamMain, SpriteSize_64x64, SpriteColorFormat_256Color);
-    for (int i = 0; i < 2; i++) gfxSpring[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
-    for (int i = 0; i < 4; i++) gfxAura[i] = oamAllocateGfx(&oamMain, SpriteSize_64x64, SpriteColorFormat_256Color);
+#define ALLOC(gi) oamAllocateGfx(&oamMain, szEnum(scales[0].g[gi].dw, scales[0].g[gi].dh), SpriteColorFormat_256Color)
+    gfxSonic = ALLOC(G_SONIC);
+    for (int i = 0; i < 8; i++) gfxRing[i] = ALLOC(G_RING);
+    for (int i = 0; i < 6; i++) gfxMoto[i] = ALLOC(G_MOTO);
+    for (int i = 0; i < 2; i++) gfxSpring[i] = ALLOC(G_SPRING);
+    for (int i = 0; i < 4; i++) gfxAura[i] = ALLOC(G_AURA);
+    for (int i = 0; i < 2; i++) gfxChopper[i] = ALLOC(G_CHOPPER);
+    for (int i = 0; i < 2; i++) gfxBuzzer[i] = ALLOC(G_BUZZER);
+    for (int i = 0; i < 4; i++) gfxSpinner[i] = ALLOC(G_SPINNER);
 
     STEP("4 sprites");
     audio_init();
@@ -190,7 +237,7 @@ int main(int argc, char **argv) {
         for (int L = 0; L < 3; L++) dmaFillWords(0, bgGetGfxPtr(bgId[L]), 64);   // tile 0 vacio
     }
     applyScale(scaleIdx);
-    activateSegment(0);
+    activateSegment(segFor(NAT_START_X));
     STEP("6 zoom");
     music_start();
     STEP("7 musica");
@@ -198,8 +245,11 @@ int main(int argc, char **argv) {
     Player pl;
     player_init(&pl);
     entities_init();
+    irqSet(IRQ_VBLANK, vblankWatch);
+    irqEnable(IRQ_VBLANK);
 
     while (1) {
+        hbCount++; STAGE("teclas");
         scanKeys();
         u32 h = keysHeld(), d = keysDown();
         unsigned in = 0, pr = 0;
@@ -214,25 +264,30 @@ int main(int argc, char **argv) {
         if (d & KEY_DOWN) pr |= IN_DOWN;
         if (d & (KEY_R | KEY_L)) pr |= IN_LIGHT;
         if (d & KEY_SELECT) { scaleIdx = (scaleIdx + 1) % NUM_SCALES; applyScale(scaleIdx); activateSegment(curSeg); }
+        if (d & KEY_START) warpAhead(&pl);
 
+        STAGE("fisica");
         player_update(&pl, in, pr);
+        STAGE("entidades");
         entities_update(&pl);
-        if (pl.dead) { player_init(&pl); entities_init(); camLook = 0; if (curSeg != 0) activateSegment(0); prevTx = prevTy = -9999; }
+        if (pl.dead) {                                   // reaparece en una posicion segura reciente
+            player_respawn(&pl); camLook = 0;
+            activateSegment(segFor(pl.x >> 8));
+        }
 
+        STAGE("tramos");
         // ---- cambio / precarga de tramos ----
         {
-            int nx = pl.x >> 8, want = -1, target = -1;
-            if (curSeg < NUM_SEGS - 1 && nx >= seg_swap[curSeg]) want = curSeg + 1;
-            else if (curSeg > 0 && nx < seg_swap[curSeg - 1]) want = curSeg - 1;
-            if (want >= 0) {
-                if (nextSeg != want) activateSegment(want);                            // no estaba en camino: carga de emergencia
+            int nx = pl.x >> 8, cur = segFor(nx), target = -1;
+            if (cur != curSeg) {
+                if (nextSeg != cur) activateSegment(cur);                              // no estaba en camino: carga de emergencia
                 else {
                     if (!nextReady) {                                                  // aun cargando: se termina de golpe
                         while (!segload_step(&loader, 1 << 20)) {}
                         if (loader.error) fatalMsg("Error al leer el nivel (NitroFS)");
                         nextReady = 1;
                     }
-                    pendingSwap = want;                                                // se cambia en el siguiente VBlank
+                    pendingSwap = cur;                                                 // se cambia en el siguiente VBlank
                 }
             }
             if (curSeg < NUM_SEGS - 1 && nx > seg_swap[curSeg] - PRELOAD) target = curSeg + 1;
@@ -270,22 +325,38 @@ int main(int argc, char **argv) {
         lastCamX = camx; lastCamY = camy;
         for (int L = 0; L < 3; L++) bgSetScroll(bgId[L], camx, camy);
 
+        STAGE("dibujo");
         // ---- Sonic (sprite 0) ----
         {
             const SprGroup *g = &s->g[G_SONIC];
             int f = player_frame(&pl);
-            int dim = g->dim;
+            int dw = g->dw, dh = g->dh;
             if (f != curFrame) {
                 loadFrame(gfxSonic, g, f);
                 curFrame = f;
             }
             int scx = sx - camx, scy = sy - camy;
-            int ox = pl.faceLeft ? (scx - g->bx0 - dim + 1) : (scx + g->bx0);
+            int ox = pl.faceLeft ? (scx - g->bx0 - dw + 1) : (scx + g->bx0);
             int oy = scy + g->by0;
-            bool hide = (ox <= -dim || ox >= 256 || oy <= -dim || oy >= 192) ||
+            bool hide = (ox <= -dw || ox >= 256 || oy <= -dh || oy >= 192) ||
                         (pl.invinc > 0 && (g_tick & 2));
-            oamSet(&oamMain, 0, ox, oy, 0, 0, szEnum(dim), SpriteColorFormat_256Color, gfxSonic,
-                   -1, false, hide, pl.faceLeft ? true : false, false, false);
+            int rot = pl.rot & 255;
+            if (!hide && rot >= 3 && rot <= 253 && !pl.loop) {
+                // Sonic inclinado: sprite con matriz afin, girado alrededor de su origen
+                int c = sin_tab[(rot + 64) & 255], sn = sin_tab[rot] * ROT_SIGN;
+                int vx = -g->bx0 - dw / 2, vy = -g->by0 - dh / 2;          // origen respecto al centro del sprite
+                int cx, cy;
+                if (pl.faceLeft) vx = -vx;
+                cx = scx - ((c * vx + sn * vy) >> 8);                      // centro del sprite en pantalla
+                cy = scy - ((-sn * vx + c * vy) >> 8);
+                if (pl.faceLeft) oamAffineTransformation(&oamMain, 0, -c, sn, sn, c);
+                else             oamAffineTransformation(&oamMain, 0, c, sn, -sn, c);
+                oamSet(&oamMain, 0, cx - dw, cy - dh, 0, 0, szEnum(dw, dh), SpriteColorFormat_256Color, gfxSonic,
+                       0, true, false, false, false, false);
+            } else {
+                oamSet(&oamMain, 0, ox, oy, 0, 0, szEnum(dw, dh), SpriteColorFormat_256Color, gfxSonic,
+                       -1, false, hide, pl.faceLeft ? true : false, false, false);
+            }
         }
 
         // ---- entidades ----
@@ -300,13 +371,22 @@ int main(int argc, char **argv) {
         for (int i = 0; i < NUM_MOTOS; i++)
             if (g_motos[i].alive)
                 drawSprite(&s->g[G_MOTO], gfxMoto[(g_tick / 3) % 6], g_motos[i].x8 >> 8, g_motos[i].y8 >> 8, q, camx, camy, g_motos[i].xs < 0);
+        for (int i = 0; i < NUM_BADS; i++) {
+            const BadE *b = &g_bads[i];
+            if (!b->alive) continue;
+            if (b->type == 0) drawSprite(&s->g[G_CHOPPER], gfxChopper[(b->ys != 0) ? 1 : 0], b->x8 >> 8, b->y8 >> 8, q, camx, camy, 0);
+            else if (b->type == 1) drawSprite(&s->g[G_BUZZER], gfxBuzzer[(g_tick >> 2) & 1], b->x8 >> 8, b->y8 >> 8, q, camx, camy, b->dir < 0);
+            else drawSprite(&s->g[G_SPINNER], gfxSpinner[(g_tick >> 3) & 3], b->x8 >> 8, b->y8 >> 8, q, camx, camy, 0);
+        }
         oamClear(&oamMain, oamN, 128 - oamN);
 
         if ((g_tick & 3) == 0) {
             iprintf("\x1b[13;0HAnillos: %2d   Boost: %3d%%  ", pl.rings, pl.gauge >> 8);
             iprintf("\x1b[14;0Hvel: %4d   x: %5d   ", pl.xs >> 4, pl.x >> 8);
+            iprintf("\x1b[15;0HTramo: %2d / %2d  ", curSeg + 1, NUM_SEGS);
         }
 
+        STAGE("vblank");
         swiWaitForVBlank();
         bgUpdate();
         oamUpdate(&oamMain);

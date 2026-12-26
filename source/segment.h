@@ -6,10 +6,11 @@
 typedef struct {
     int valid, idx, scale;
     int sx0, tw, th, ntiles, sky;           /* sx0: inicio del tramo en pixeles de la escala */
+    int ty0;                                 /* primera fila guardada (las demas son cielo) */
     unsigned char *tiles;                    /* ntiles*64; se libera tras subirlo a VRAM */
     unsigned short *map;                     /* tw*th: id | giroH<<12 | giroV<<13 */
     int cx0, cnx;                            /* columnas de colision (pixeles originales) */
-    unsigned short *cstart, *cruns, *pstart, *py;
+    unsigned short *cstart, *cruns, *pstart, *py, *rstart, *rruns;
     unsigned char *colbuf;
 } Seg;
 

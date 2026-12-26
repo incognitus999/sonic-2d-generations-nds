@@ -39,12 +39,23 @@
 static int absi(int v) { return v < 0 ? -v : v; }
 
 /* colision del tramo actual (se cambia al pasar de un tramo al siguiente) */
-static const unsigned short *cs_start, *cs_runs, *ps_start, *ps_y;
+static const unsigned short *cs_start, *cs_runs, *ps_start, *ps_y, *rs_start, *rs_runs;
 static int cs_x0 = 0, cs_nx = 0;
 
 void lvl_use_collision(const unsigned short *cs, const unsigned short *cr,
-                       const unsigned short *ps, const unsigned short *py, int x0, int nx) {
-    cs_start = cs; cs_runs = cr; ps_start = ps; ps_y = py; cs_x0 = x0; cs_nx = nx;
+                       const unsigned short *ps, const unsigned short *py,
+                       const unsigned short *rs, const unsigned short *rr, int x0, int nx) {
+    cs_start = cs; cs_runs = cr; ps_start = ps; ps_y = py; rs_start = rs; rs_runs = rr; cs_x0 = x0; cs_nx = nx;
+}
+
+int lvl_rail(int nx, int ny) {
+    int c = nx - cs_x0;
+    if (nx < 0 || nx >= NAT_W || c < 0 || c >= cs_nx || ny < 0 || ny >= NAT_H) return 0;
+    for (int i = rs_start[c]; i < rs_start[c + 1]; i += 2) {
+        if (ny < rs_runs[i]) return 0;
+        if (ny < rs_runs[i + 1]) return 1;
+    }
+    return 0;
 }
 
 int lvl_solid(int nx, int ny) {
@@ -105,6 +116,17 @@ void player_init(Player *p) {
     p->boostSnd = 0;
     p->crouch = p->lookup = p->lookTimer = p->look = 0;
     p->light = p->lightTimer = 0;
+    p->grind = p->gx = p->gy = p->gf = p->ghand = p->gv = p->gacc = 0; p->gflat = p->gsince = p->gtip = p->gsteps = p->grindCool = p->gdx = p->gdy = 0;
+    p->dashT = p->dvx = p->dvy = 0; p->rot = 0;
+    p->safeX[0] = p->safeX[1] = p->x >> 8; p->safeY[0] = p->safeY[1] = (p->y >> 8) + 40; p->safeT = 0;
+}
+
+void player_respawn(Player *p) {
+    int sx = p->safeX[0], sy = p->safeY[0], gauge = p->gauge, rings = 0;
+    player_init(p);
+    p->x = sx << 8; p->y = (sy - 60) << 8;
+    p->safeX[0] = p->safeX[1] = sx; p->safeY[0] = p->safeY[1] = sy;
+    p->gauge = gauge; p->rings = rings; p->invinc = 120;
 }
 
 int player_attacking(const Player *p) {
@@ -126,10 +148,15 @@ static int snapGround(Player *p) {
 
 static int wallHit(const Player *p, int dir, int air) {
     int px = p->x >> 8, py = p->y >> 8;
-    int sx = px + dir * WR;
-    if (lvl_solid(sx, py - NAT_HEAD / 2) || lvl_solid(sx, py)) return 1;
-    if (lvl_solid(sx, py + NAT_FOOT - (air ? 4 : 12))) return 1;
-    return 0;
+    int sx = px + dir * WR, r = 0;
+    if (lvl_solid(sx, py - NAT_HEAD / 2) || lvl_solid(sx, py)) r |= 1;
+    if (lvl_solid(sx, py + NAT_FOOT - (air ? 4 : 12))) r |= 1;
+    if (!air && !r) {
+        /* techo bajo: de pie no se pasa; deslizandose (cuerpo mas bajo) si. Si ya se esta dentro, se puede salir. */
+        int hy = p->rolling ? py - 6 : py - NAT_HEAD + 3;
+        if (!lvl_solid(px, hy) && lvl_solid(sx, hy)) r |= 2;
+    }
+    return r;
 }
 
 /* pendiente aproximada: positiva = baja hacia la derecha (-256..256) */
@@ -156,7 +183,9 @@ static const AnimDef animDefs[14] = {
 
 static void animate(Player *p, int dir) {
     int a, sp = absi(p->xs), spd;
-    if (p->loop) { spd = 115; a = A_JUMP; }
+    if (p->grind == 1) { spd = 51; a = A_SLIDE; }
+    else if (p->grind == 2) { spd = 115; a = A_FAST; }
+    else if (p->loop) { spd = 115; a = A_JUMP; }
     else if (p->light) { spd = 51; a = A_LIGHT; }
     else if (p->hurt) { spd = 38; a = A_HURT; }
     else if (p->stomp == 1) { spd = 0; a = A_STOMPF; }
@@ -177,6 +206,17 @@ static void animate(Player *p, int dir) {
     if (a != p->anim) { p->anim = a; p->animPos = 0; }
     p->animPos += spd;
     while ((p->animPos >> 8) >= animDefs[a].len) p->animPos -= (animDefs[a].len - animDefs[a].loop) << 8;
+}
+
+/* objetivo del homing attack: 0..NUM_MOTOS-1 motobugs, despues los demas enemigos */
+static int targetInfo(int t, int *x, int *y) {
+    if (t < NUM_MOTOS) {
+        if (!g_motos[t].alive) return 0;
+        *x = g_motos[t].x8 >> 8; *y = g_motos[t].y8 >> 8; return 1;
+    }
+    t -= NUM_MOTOS;
+    if (t >= NUM_BADS || !g_bads[t].alive) return 0;
+    *x = g_bads[t].x8 >> 8; *y = g_bads[t].y8 >> 8; return 1;
 }
 
 /* light speed dash: salta de anillo en anillo a gran velocidad */
@@ -210,7 +250,7 @@ static void lightStep(Player *p) {
 
 /* recorrido de un loop: sigue una circunferencia a la velocidad actual (sin fallar con el boost) */
 static void loopStep(Player *p) {
-    const short *L = ent_loops[p->loopIdx];
+    const int *L = ent_loops[p->loopIdx];
     int cx = L[0], cy = L[1], R = L[2];
     int dir = p->loopDir;
     int sp = absi(p->xs);
@@ -234,17 +274,197 @@ static void loopStep(Player *p) {
     p->y = (cy + ((R * cs) >> 8)) << 8;
 }
 
+/* ---- modo contorno: Sonic recorre el borde de una superficie pixel a pixel ----
+   Se usa para los rieles (grind) y para correr por paredes, curvas y techos cuando va rapido.
+   Regla de la mano: la superficie queda siempre al lado `ghand` (+1 derecha, -1 izquierda). */
+static const int FDX[4] = { 1, 0, -1, 0 };      /* 0 derecha, 1 abajo, 2 izquierda, 3 arriba */
+static const int FDY[4] = { 0, 1, 0, -1 };
+#define WALLSPD   1280    /* 5.0: velocidad minima para subir por una pared */
+#define RAILMIN   1280    /* velocidad minima sobre un riel */
+#define GRINDMAX  4000
+
+static int gsolid(const Player *p, int x, int y) { return p->grind == 1 ? lvl_rail(x, y) : lvl_solid(x, y); }
+
+static void gSetCenter(Player *p) {
+    int n = (p->ghand > 0) ? ((p->gf + 3) & 3) : ((p->gf + 1) & 3);   /* normal: hacia fuera de la superficie */
+    p->x = (p->gx + FDX[n] * (NAT_FOOT - 1)) << 8;
+    p->y = (p->gy + FDY[n] * (NAT_FOOT - 1)) << 8;
+}
+
+static void gRelease(Player *p, int jump) {
+    int n = p->gsteps > 0 ? 1 : 1, vx, vy;
+    (void)n;
+    gSetCenter(p);
+    /* velocidad: direccion media del ultimo cuadro por la rapidez */
+    {
+        int m = absi(p->gdx) + absi(p->gdy);
+        if (m < 1) { vx = FDX[p->gf] * p->gv; vy = FDY[p->gf] * p->gv; }
+        else { vx = p->gdx * p->gv / m; vy = p->gdy * p->gv / m; }
+    }
+    p->xs = vx; p->ys = vy;
+    if (p->xs) p->faceLeft = p->xs < 0;
+    p->grind = 0; p->ground = 0; p->grindCool = 20; p->boost = p->boost;
+    if (jump) { p->ys = -JUMPSPD; p->jumped = 1; p->airUsed = 0; sfx_play(SFX_JUMP); }
+}
+
+/* avanza un pixel por el contorno; devuelve 0 si hay que soltarse */
+static int gAdvance(Player *p) {
+    int hand = p->ghand;
+    for (int tries = 0; tries < 4; tries++) {
+        int ax = p->gx + FDX[p->gf], ay = p->gy + FDY[p->gf];
+        if (gsolid(p, ax, ay)) {                              /* pared delante: giro concavo */
+            p->gf = (p->gf - hand) & 3; p->gtip = 0;
+            continue;
+        }
+        p->gx = ax; p->gy = ay; p->gdx += FDX[p->gf]; p->gdy += FDY[p->gf];
+        {
+            int hd = (p->gf + hand) & 3;
+            if (!gsolid(p, p->gx + FDX[hd], p->gy + FDY[hd])) {   /* se perdio el contacto: giro convexo (rodear la esquina) */
+                /* en una bajada en escalera cada giro convexo va seguido de uno concavo; la punta de un riel
+                   da dos convexos seguidos */
+                if (++p->gtip >= 2 && p->grind == 1) return 0;
+                p->gf = hd;
+                p->gx += FDX[p->gf]; p->gy += FDY[p->gf]; p->gdx += FDX[p->gf]; p->gdy += FDY[p->gf];
+                if (gsolid(p, p->gx, p->gy)) return 0;
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/* una pared solo se sube si es una CURVA: se recorre el borde por delante y se cuentan los cambios de direccion
+   (una curva da muchos; una pared recta de 90 grados da uno o dos) */
+static int wallIsCurve(const Player *p0) {
+    Player q = *p0;
+    int changes = 0, last = q.gf;
+    for (int i = 0; i < 40; i++) {
+        if (!gAdvance(&q)) break;
+        if (q.gf != last) { changes++; last = q.gf; }
+    }
+    return changes >= 5;
+}
+
+static int gStart(Player *p, int kind, int dir, int fx, int fy) {
+    p->grind = kind;
+    p->gf = dir > 0 ? 0 : 2; p->ghand = dir > 0 ? 1 : -1;
+    p->gacc = 0; p->gflat = 0; p->gsince = 99; p->gtip = 0; p->gsteps = 0; p->gdx = 0; p->gdy = 0;
+    /* el borde empieza en la celda libre que toca la superficie: se baja hasta encontrarla */
+    for (int k = 0; k < 20 && !gsolid(p, fx, fy + 1); k++) fy++;
+    if (gsolid(p, fx, fy) || !gsolid(p, fx, fy + 1)) { p->grind = 0; return 0; }
+    p->gx = fx; p->gy = fy;
+    p->ground = 0; p->rolling = 0; p->crouch = p->lookup = 0; p->airAct = 0; p->stomp = 0; p->jumped = 0; p->airUsed = 0;
+    p->ys = 0;
+    return 1;
+}
+
+static void grindStep(Player *p, unsigned held, unsigned pressed) {
+    int steps, i, ok = 1, dyT = 0, floorOr;
+    (void)held;
+    if (p->grind == 1) {
+        if (p->boost) { p->gv += (p->gv < 8 * 256) ? 96 : 18; if (p->gv > BOOSTSPD) p->gv = BOOSTSPD; }
+        if (p->gv < RAILMIN) p->gv = RAILMIN;
+        if ((pressed & IN_JUMP)) { gRelease(p, 1); return; }
+    }
+    if (p->gv > MAXSPD) p->gv = MAXSPD;
+    p->gacc += p->gv; steps = p->gacc >> 8; p->gacc &= 255;
+    p->gdx = 0; p->gdy = 0;
+    for (i = 0; i < steps; i++) {
+        int sy = p->gy;
+        if (!gAdvance(p)) { ok = 0; break; }
+        dyT += p->gy - sy;
+        if (++p->gsteps > GRINDMAX) { ok = 0; break; }
+    }
+    if (!ok) { gRelease(p, 0); return; }
+    if (steps > 0) p->gv += (GRAV * dyT) / steps;          /* la gravedad frena al subir y acelera al bajar */
+    if (p->gv < 0) p->gv = 0;
+    gSetCenter(p);
+    p->xs = FDX[p->gf] * p->gv; p->ys = 0;
+    if (p->gdx) p->faceLeft = p->gdx < 0;
+    if (p->grind == 2) {
+        floorOr = (p->ghand > 0 && p->gf == 0) || (p->ghand < 0 && p->gf == 2);
+        if (floorOr) {
+            if (++p->gflat >= 6) {                            /* otra vez en el suelo: vuelve la fisica normal */
+                int sgn = (p->gf == 0) ? 1 : -1;
+                p->grind = 0; p->ground = 1; p->xs = sgn * p->gv; p->ys = 0; p->faceLeft = sgn < 0;
+                p->grindCool = 10;
+                snapGround(p);
+            }
+        } else {
+            p->gflat = 0;
+            if (p->gv < 3 * 256) gRelease(p, 0);              /* sin velocidad en pared o techo: se cae */
+        }
+    }
+}
+
+/* un riel cerca de los pies: Sonic se engancha y se desliza por el */
+static void tryRail(Player *p, unsigned pressed) {
+    int px = p->x >> 8, py = p->y >> 8, fy = py + NAT_FOOT, hit = 0, y;
+    (void)pressed;
+    if (p->grindCool > 0 || p->hurt || p->loop || p->light || p->stomp) return;
+    if (p->ground && absi(p->xs) < 3 * 256) return;
+    if (!p->ground && p->ys < 0) return;
+    for (int dy = -4; dy <= 3; dy++) if (lvl_rail(px, fy + dy)) { hit = 1; break; }
+    if (!hit) return;
+    y = fy;
+    for (int k = 0; k < 24 && lvl_rail(px, y); k++) y--;       /* primer pixel libre sobre el riel */
+    if (lvl_rail(px, y)) return;
+    {
+        int dir = p->xs > 256 ? 1 : (p->xs < -256 ? -1 : (p->faceLeft ? -1 : 1));
+        int v = absi(p->xs); if (v < 6 * 256) v = 6 * 256;
+        if (!gStart(p, 1, dir, px, y)) return;
+        p->gv = v;
+        sfx_play(SFX_HOMING);
+    }
+}
+
+/* ---- inclinacion visual de Sonic (sigue la pendiente, la curva, la pared o el riel) ---- */
+static const unsigned char atanTab[33] = {0,1,3,4,5,6,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,25,26,27,28,29,29,30,31,31,32};
+static int atan2_256(int y, int x) {          /* angulo antihorario (y hacia arriba) en 256avos de vuelta */
+    int ax = absi(x), ay = absi(y), a;
+    if (ax == 0 && ay == 0) return 0;
+    if (ay <= ax) a = atanTab[(ay * 32) / ax]; else a = 64 - atanTab[(ax * 32) / ay];
+    if (x < 0) a = 128 - a;
+    if (y < 0) a = 256 - a;
+    return a & 255;
+}
+
+static void updateRot(Player *p) {
+    int target = 0, diff;
+    if (p->grind) {
+        int hx = p->gdx, hy = p->gdy, nx, ny;
+        if (hx == 0 && hy == 0) { hx = FDX[p->gf]; hy = FDY[p->gf]; }
+        if (p->ghand > 0) { nx = hy; ny = -hx; } else { nx = -hy; ny = hx; }   /* normal: hacia fuera de la superficie */
+        target = atan2_256(-nx, -ny);
+    } else if (p->ground && !p->loop && !p->light && !p->hurt && !p->rolling) {
+        int px = p->x >> 8, foot = (p->y >> 8) + NAT_FOOT;
+        int l = lvl_find_surf(px - 8, foot - 16, foot + 16);
+        int r = lvl_find_surf(px + 8, foot - 16, foot + 16);
+        if (l >= 0 && r >= 0) {
+            int dy = r - l;
+            if (dy > 24) dy = 24;
+            if (dy < -24) dy = -24;
+            target = atan2_256(-dy, 16);
+        }
+    }
+    diff = ((target - p->rot + 128) & 255) - 128;
+    p->rot = (p->rot + (diff * 2) / 5) & 255;
+    if (absi(diff) <= 2) p->rot = target & 255;
+}
+
 void player_update(Player *p, unsigned held, unsigned pressed) {
     int dir;
     int sgn;
     int x0;
 
     if (p->invinc > 0) p->invinc--;
+    if (p->grindCool > 0) p->grindCool--;
     if (p->hurt > 0) {
         p->hurt--;
         held &= ~(IN_BOOST | IN_JUMP | IN_DOWN | IN_UP | IN_LIGHT | IN_LEFT | IN_RIGHT);
         pressed = 0;
         p->boost = 0; p->airAct = 0; p->stomp = 0; p->light = 0;
+        if (p->grind) { gRelease(p, 0); p->grind = 0; }
     }
     p->look = 0;
     dir = ((held & IN_RIGHT) ? 1 : 0) - ((held & IN_LEFT) ? 1 : 0);
@@ -272,12 +492,19 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
             if (d2 < bd) { bd = d2; best = i; }
         }
         if (best >= 0) {
+            if (p->grind) p->grind = 0;
             p->light = 1; p->target = best; p->lightTimer = 0;
             p->boost = 0; p->airAct = 0; p->stomp = 0; p->ground = 0; p->jumped = 0; p->rolling = 0;
             p->crouch = p->lookup = 0;
             sfx_play(SFX_HOMING);
             lightStep(p); animate(p, dir); return;
         }
+    }
+
+    if (p->grind) { grindStep(p, held, pressed); updateRot(p); animate(p, dir); return; }
+    if (!p->loop) {
+        tryRail(p, pressed);
+        if (p->grind) { grindStep(p, held, pressed); updateRot(p); animate(p, dir); return; }
     }
 
     if (p->loop) {
@@ -349,10 +576,10 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
         if ((pressed & IN_JUMP) && p->airAct == 0 && !p->airUsed && !p->stomp && !p->hurt) {
             int best = -1, bd = HOMINGRANGE * HOMINGRANGE;
             int px = p->x >> 8, py = p->y >> 8;
-            for (int i = 0; i < NUM_MOTOS; i++) {
-                int dx, dy, d2;
-                if (!g_motos[i].alive) continue;
-                dx = (g_motos[i].x8 >> 8) - px; dy = (g_motos[i].y8 >> 8) - py;
+            for (int i = 0; i < NUM_MOTOS + NUM_BADS; i++) {
+                int tx, ty, dx, dy, d2;
+                if (!targetInfo(i, &tx, &ty)) continue;
+                dx = tx - px; dy = ty - py;
                 d2 = dx * dx + dy * dy;
                 if (d2 < bd) { bd = d2; best = i; }
             }
@@ -364,14 +591,18 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
         if (p->stomp == 1) {
             p->xs = 0; p->ys = STOMPSPD;
         } else if (p->airAct == 1) {
-            MotoE *m = &g_motos[p->target];
-            if (!m->alive || ++p->airTimer > 50) { p->airAct = 0; }
+            int tx, ty;
+            if (!targetInfo(p->target, &tx, &ty) || ++p->airTimer > 50) { p->airAct = 0; }
             else {
-                int dx = (m->x8 >> 8) - (p->x >> 8), dy = (m->y8 >> 8) - (p->y >> 8);
+                int dx = tx - (p->x >> 8), dy = ty - (p->y >> 8);
                 int d = isqrt(dx * dx + dy * dy); if (d < 1) d = 1;
                 p->xs = dx * HOMINGSPD / d; p->ys = dy * HOMINGSPD / d;
                 p->faceLeft = dx < 0;
             }
+        } else if (p->airAct == 3) {                       /* impulso de un aro: velocidad fija unos cuadros */
+            p->xs = p->dvx; p->ys = p->dvy;
+            if (p->xs) p->faceLeft = p->xs < 0;
+            if (--p->dashT <= 0) { p->airAct = 0; p->airUsed = 0; }
         } else if (p->airAct == 2) {
             p->ys = 0;
             if (--p->airTimer <= 0) p->airAct = 0;
@@ -398,10 +629,22 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
             int d = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
             if (!d) break;
             p->x += dx;
-            if (wallHit(p, d, !p->ground)) {
-                p->x -= dx; p->xs = 0; p->boost = 0;
-                if (p->airAct == 1) p->airAct = 0;
-                break;
+            {
+                int wh = wallHit(p, d, !p->ground);
+                if (wh) {
+                    p->x -= dx;
+                    if ((wh & 1) && p->ground && absi(p->xs) >= WALLSPD && p->grindCool == 0 && !p->rolling) {
+                        /* a toda velocidad contra una pared o curva empinada: sube por ella */
+                        int v = absi(p->xs);
+                        if (gStart(p, 2, d, p->x >> 8, (p->y >> 8) + NAT_FOOT - 1)) {
+                            if (wallIsCurve(p)) { p->gv = v; break; }
+                            p->grind = 0;
+                        }
+                    }
+                    p->xs = 0; p->boost = 0;
+                    if (p->airAct == 1) p->airAct = 0;
+                    break;
+                }
             }
             if (p->ground && !snapGround(p)) { p->ground = 0; p->ys = 0; }
         }
@@ -450,6 +693,15 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
     /* caer al vacio */
     if ((p->y >> 8) > NAT_H + 120) p->dead = 1;
 
+    if (p->ground && !p->loop && !p->light && !p->hurt && p->stomp == 0) {
+        if (++p->safeT >= 50) {
+            p->safeT = 0;
+            p->safeX[0] = p->safeX[1]; p->safeY[0] = p->safeY[1];
+            p->safeX[1] = p->x >> 8; p->safeY[1] = p->y >> 8;
+        }
+    }
+
+    updateRot(p);
     animate(p, dir);
 }
 

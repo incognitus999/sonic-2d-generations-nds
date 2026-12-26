@@ -51,7 +51,7 @@ int segload_step(SegLoader *l, int bytes) {
         l->f = fopen(path, "rb");
         if (!l->f || fread(hdr, 1, 20, (FILE *)l->f) != 20 || memcmp(hdr, "SEG1", 4) != 0) { l->error = 1; return 1; }
         s->tw = rd16(hdr + 4); s->th = rd16(hdr + 6); s->ntiles = rd16(hdr + 8); s->sky = rd16(hdr + 10);
-        s->sx0 = (int)rd32(hdr + 12);
+        s->sx0 = (int)rd32(hdr + 12); s->ty0 = (int)rd32(hdr + 16);
         s->tiles = (unsigned char *)malloc((size_t)s->ntiles * 64);
         s->map = (unsigned short *)malloc((size_t)s->tw * s->th * 2);
         if (!s->tiles || !s->map) { l->error = 1; return 1; }
@@ -75,14 +75,14 @@ int segload_step(SegLoader *l, int bytes) {
         }
         return 0;
     case 3: {                                           /* colision: archivo pequeno, se lee de una vez */
-        unsigned long nx, ncr, npy, bytesTotal;
+        unsigned long nx, ncr, npy, nrr, bytesTotal;
         unsigned char *b;
         sprintf(path, NITRO_PREFIX "c%d.bin", l->idx);
         l->f = fopen(path, "rb");
-        if (!l->f || fread(hdr, 1, 12, (FILE *)l->f) != 12 || memcmp(hdr, "COL1", 4) != 0) { l->error = 1; return 1; }
-        s->cx0 = rd16(hdr + 4); nx = rd16(hdr + 6); ncr = rd16(hdr + 8); npy = rd16(hdr + 10);
+        if (!l->f || fread(hdr, 1, 14, (FILE *)l->f) != 14 || memcmp(hdr, "COL2", 4) != 0) { l->error = 1; return 1; }
+        s->cx0 = rd16(hdr + 4); nx = rd16(hdr + 6); ncr = rd16(hdr + 8); npy = rd16(hdr + 10); nrr = rd16(hdr + 12);
         s->cnx = (int)nx;
-        bytesTotal = 2 * ((nx + 1) + ncr + (nx + 1) + npy);
+        bytesTotal = 2 * ((nx + 1) + ncr + (nx + 1) + npy + (nx + 1) + nrr);
         s->colbuf = (unsigned char *)malloc(bytesTotal + 8);
         if (!s->colbuf || fread(s->colbuf, 1, bytesTotal, (FILE *)l->f) != bytesTotal) { l->error = 1; return 1; }
         fclose((FILE *)l->f); l->f = NULL;
@@ -90,7 +90,9 @@ int segload_step(SegLoader *l, int bytes) {
         s->cstart = (unsigned short *)b;            b += 2 * (nx + 1);
         s->cruns  = (unsigned short *)b;            b += 2 * ncr;
         s->pstart = (unsigned short *)b;            b += 2 * (nx + 1);
-        s->py     = (unsigned short *)b;
+        s->py     = (unsigned short *)b;            b += 2 * npy;
+        s->rstart = (unsigned short *)b;            b += 2 * (nx + 1);
+        s->rruns  = (unsigned short *)b;
         s->valid = 1; l->phase = 4;
         return 1;
     }
