@@ -10,7 +10,8 @@ Controles
 - A / X: saltar. A otra vez en el aire: homing attack (si hay enemigo cerca) o impulso aereo
 - B / Y (mantener): boost (con aura)
 - Abajo en el aire: stomp. Abajo corriendo: deslizarse (necesario para pasar bajo techos bajos)
-- R / L: light speed dash (salta de anillo en anillo si hay anillos cerca)
+- R: light speed dash (salta de anillo en anillo si hay anillos cerca)
+- L: cambia la pantalla inferior entre el progreso del nivel y los controles/informacion
 - SELECT: cambiar zoom (100% -> 75% -> 50%)
 - START: (prueba) salta adelante: al siguiente anillo lejano, punto de control o la meta
 - Rieles: al caer sobre uno, Sonic se desliza por el, con cuestas y curvas (A para saltar)

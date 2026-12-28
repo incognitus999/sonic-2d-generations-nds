@@ -22,6 +22,10 @@ static int curFrame = -1;
 static int prevTx = -9999, prevTy = -9999;
 static int oamN;
 static int camLook = 0;
+
+// ---- pantalla inferior: pagina 0 = progreso del nivel, pagina 1 = controles e informacion (se cambia con L) ----
+static int hudPage = 0;
+static const char *zoomNames[3] = { "100% (tamano real)", "75% (intermedio)  ", "50% (mitad)       " };
 // si Sonic se ve inclinado hacia el lado contrario a la superficie, cambiar este valor a -1
 #define ROT_SIGN 1
 
@@ -140,8 +144,45 @@ static void applyScale(int k) {
     dmaFillWords(0, gfxSonic, s->g[G_SONIC].dw * s->g[G_SONIC].dh);
     curFrame = -1;
     prevTx = prevTy = -9999;
-    static const char *names[3] = { "100% (tamano real)", "75% (intermedio)  ", "50% (mitad)       " };
-    iprintf("\x1b[11;0HZoom: %s", names[k]);
+    (void)k;                                     // el zoom se muestra en updatePage()
+}
+
+static void drawPage(void) {
+    iprintf("\x1b[2J");
+    if (hudPage == 0) {
+        iprintf("\x1b[1;2HSONIC GENERATIONS 2D (DS)");
+        iprintf("\x1b[2;2HActo 2 - Green Hill");
+        iprintf("\x1b[22;2HL: controles e informacion");
+    } else {
+        iprintf("Sonic Generations 2D (DS)\nActo 2 - Green Hill (Modern)\n\n");
+        iprintf("Cruz: mover  A: saltar\nB (mantener): boost\nA en el aire: homing/impulso\nAbajo en el aire: stomp\nAbajo corriendo: deslizar\nArriba/Abajo quieto: mirar\nR: light speed dash\nSELECT: zoom  START: saltar\n");
+        iprintf("\x1b[22;2HL: volver al progreso");
+    }
+}
+
+static void updatePage(const Player *pl) {
+    if (hudPage == 0) {
+        char bar[16], bst[12];
+        int px = pl->x >> 8, goal = ent_checks[NUM_WAYPOINTS - 1][0], pct, fill, b;
+        if (goal < 1) goal = NAT_W;
+        pct = px * 100 / goal; if (pct < 0) pct = 0; if (pct > 100) pct = 100;
+        fill = pct * 14 / 100;
+        for (int i = 0; i < 14; i++) bar[i] = i < fill ? '=' : (i == fill ? '>' : '.');
+        bar[14] = 0;
+        b = (pl->gauge >> 8) / 10; if (b > 10) b = 10; if (b < 0) b = 0;
+        for (int i = 0; i < 10; i++) bst[i] = i < b ? '#' : '-';
+        bst[10] = 0;
+        iprintf("\x1b[5;2HANILLOS: %3d  ", pl->rings);
+        iprintf("\x1b[7;2HBOOST: [%s]", bst);
+        iprintf("\x1b[11;2HSTART [%s] GOAL", bar);
+        iprintf("\x1b[13;2H%3d%%   Tramo %2d / %2d ", pct, curSeg + 1, NUM_SEGS);
+        iprintf("\x1b[15;2HZoom: %s", zoomNames[scaleIdx]);
+    } else {
+        iprintf("\x1b[11;0HZoom: %s", zoomNames[scaleIdx]);
+        iprintf("\x1b[13;0HAnillos: %2d   Boost: %3d%%  ", pl->rings, pl->gauge >> 8);
+        iprintf("\x1b[14;0Hvel: %4d   x: %5d   ", pl->xs >> 4, pl->x >> 8);
+        iprintf("\x1b[15;0HTramo: %2d / %2d  ", curSeg + 1, NUM_SEGS);
+    }
 }
 
 static void redrawMap(int camx, int camy) {
@@ -196,8 +237,6 @@ static void warpAhead(Player *pl) {
 
 int main(int argc, char **argv) {
     consoleDemoInit();   // pantalla de abajo: texto
-    iprintf("Sonic Generations 2D (DS)\nActo 2 - Green Hill (Modern)\n\n");
-    iprintf("Cruz: mover  A: saltar\nB (mantener): boost\nA en el aire: homing/impulso\nAbajo en el aire: stomp\nAbajo corriendo: deslizar\nArriba/Abajo quieto: mirar\nR: light speed dash\nSELECT: zoom  START: saltar\n");
 
     STEP("1 consola");
     videoSetMode(MODE_0_2D | DISPLAY_BG0_ACTIVE | DISPLAY_BG1_ACTIVE | DISPLAY_BG2_ACTIVE |
@@ -238,6 +277,7 @@ int main(int argc, char **argv) {
     }
     applyScale(scaleIdx);
     activateSegment(segFor(NAT_START_X));
+    drawPage();
     STEP("6 zoom");
     music_start();
     STEP("7 musica");
@@ -262,7 +302,8 @@ int main(int argc, char **argv) {
         if (d & (KEY_A | KEY_X)) pr |= IN_JUMP;
         if (d & (KEY_B | KEY_Y)) pr |= IN_BOOST;
         if (d & KEY_DOWN) pr |= IN_DOWN;
-        if (d & (KEY_R | KEY_L)) pr |= IN_LIGHT;
+        if (d & KEY_R) pr |= IN_LIGHT;
+        if (d & KEY_L) { hudPage ^= 1; drawPage(); }
         if (d & KEY_SELECT) { scaleIdx = (scaleIdx + 1) % NUM_SCALES; applyScale(scaleIdx); activateSegment(curSeg); }
         if (d & KEY_START) warpAhead(&pl);
 
@@ -381,9 +422,7 @@ int main(int argc, char **argv) {
         oamClear(&oamMain, oamN, 128 - oamN);
 
         if ((g_tick & 3) == 0) {
-            iprintf("\x1b[13;0HAnillos: %2d   Boost: %3d%%  ", pl.rings, pl.gauge >> 8);
-            iprintf("\x1b[14;0Hvel: %4d   x: %5d   ", pl.xs >> 4, pl.x >> 8);
-            iprintf("\x1b[15;0HTramo: %2d / %2d  ", curSeg + 1, NUM_SEGS);
+            updatePage(&pl);
         }
 
         STAGE("vblank");
