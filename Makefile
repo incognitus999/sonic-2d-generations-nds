@@ -47,7 +47,7 @@ all: $(TARGET).nds
 
 $(TARGET).nds: $(TARGET).elf
 	@echo "ARM7 usado: $(ARM7ELF)"
-	ndstool -c $@ -9 $< $(NDS7) -d nitrofiles
+	ndstool -c $@ -9 $< $(NDS7) -d nitrofiles -b icon.bmp "Sonic Generations 2D;Acto 2 - Green Hill;Port para Nintendo DS"
 
 $(TARGET).elf: $(OBJ)
 	$(CC) $(SPECS) -g $(ARCH) -Wl,--gc-sections $(OBJ) $(LIBPATH) -lfilesystem -lfat $(LIBS) -o $@
@@ -57,17 +57,6 @@ $(BUILD)/%.o: %.c
 	$(CC) $(SPECS) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf build build_test *.elf *.nds
+	rm -rf build *.elf *.nds
 
-# Prueba aparte de NitroFS (archivos dentro de la ROM)
-nitrotest: nitrotest.nds
-
-nitrotest.nds: nitrotest.elf
-	ndstool -c $@ -9 $< $(NDS7) -d nitrotest_files
-
-nitrotest.elf: test/nitrotest.c
-	@mkdir -p build_test
-	$(CC) $(SPECS) $(CFLAGS) -c test/nitrotest.c -o build_test/nitrotest.o
-	$(CC) $(SPECS) -g $(ARCH) -Wl,--gc-sections build_test/nitrotest.o $(LIBPATH) -lfilesystem -lfat $(LIBS) -o $@
-
-.PHONY: all clean nitrotest
+.PHONY: all clean

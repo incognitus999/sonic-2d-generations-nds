@@ -11,6 +11,8 @@
 #include "entities.h"
 #include "level_config.h"
 
+extern const unsigned short bottom_bg_pal[240];
+extern const unsigned char bottom_bg_data[256 * 192];
 extern void audio_init(void);
 extern void music_start(void);
 
@@ -25,6 +27,8 @@ static int camLook = 0;
 
 // ---- pantalla inferior: pagina 0 = progreso del nivel, pagina 1 = controles e informacion (se cambia con L) ----
 static int hudPage = 0;
+static u16 consolePalSaved[16];
+#define HUD_TEXT_COLOR RGB15(1, 2, 9)      // texto oscuro sobre el fondo claro de la pagina 0
 static const char *zoomNames[3] = { "100% (tamano real)", "75% (intermedio)  ", "50% (mitad)       " };
 // si Sonic se ve inclinado hacia el lado contrario a la superficie, cambiar este valor a -1
 #define ROT_SIGN 1
@@ -147,13 +151,17 @@ static void applyScale(int k) {
     (void)k;                                     // el zoom se muestra en updatePage()
 }
 
+// la pagina 0 muestra el fondo ilustrado (capa 3) y el texto oscuro; la pagina 1, fondo negro y texto claro
+static void applyPageVideo(void) {
+    videoSetModeSub(MODE_5_2D | DISPLAY_BG0_ACTIVE | (hudPage == 0 ? DISPLAY_BG3_ACTIVE : 0));
+    for (int i = 0; i < 16; i++)
+        BG_PALETTE_SUB[240 + i] = (hudPage == 0) ? HUD_TEXT_COLOR : consolePalSaved[i];
+}
+
 static void drawPage(void) {
+    applyPageVideo();
     iprintf("\x1b[2J");
-    if (hudPage == 0) {
-        iprintf("\x1b[1;2HSONIC GENERATIONS 2D (DS)");
-        iprintf("\x1b[2;2HActo 2 - Green Hill");
-        iprintf("\x1b[22;2HL: controles e informacion");
-    } else {
+    if (hudPage == 1) {
         iprintf("Sonic Generations 2D (DS)\nActo 2 - Green Hill (Modern)\n\n");
         iprintf("Cruz: mover  A: saltar\nB (mantener): boost\nA en el aire: homing/impulso\nAbajo en el aire: stomp\nAbajo corriendo: deslizar\nArriba/Abajo quieto: mirar\nR: light speed dash\nSELECT: zoom  START: saltar\n");
         iprintf("\x1b[22;2HL: volver al progreso");
@@ -172,11 +180,11 @@ static void updatePage(const Player *pl) {
         b = (pl->gauge >> 8) / 10; if (b > 10) b = 10; if (b < 0) b = 0;
         for (int i = 0; i < 10; i++) bst[i] = i < b ? '#' : '-';
         bst[10] = 0;
-        iprintf("\x1b[5;2HANILLOS: %3d  ", pl->rings);
-        iprintf("\x1b[7;2HBOOST: [%s]", bst);
-        iprintf("\x1b[11;2HSTART [%s] GOAL", bar);
-        iprintf("\x1b[13;2H%3d%%   Tramo %2d / %2d ", pct, curSeg + 1, NUM_SEGS);
-        iprintf("\x1b[15;2HZoom: %s", zoomNames[scaleIdx]);
+        iprintf("\x1b[6;3HANILLOS: %3d  ", pl->rings);
+        iprintf("\x1b[8;3HBOOST: [%s]", bst);
+        iprintf("\x1b[10;2HSTART [%s] GOAL", bar);
+        iprintf("\x1b[12;3H%3d%%   Tramo %2d / %2d ", pct, curSeg + 1, NUM_SEGS);
+        iprintf("\x1b[14;3HZoom: %s", zoomNames[scaleIdx]);
     } else {
         iprintf("\x1b[11;0HZoom: %s", zoomNames[scaleIdx]);
         iprintf("\x1b[13;0HAnillos: %2d   Boost: %3d%%  ", pl->rings, pl->gauge >> 8);
@@ -237,6 +245,14 @@ static void warpAhead(Player *pl) {
 
 int main(int argc, char **argv) {
     consoleDemoInit();   // pantalla de abajo: texto
+    {   // fondo ilustrado de la pantalla inferior: bitmap de 8 bits en la capa 3, con la consola de texto encima
+        int subBg;
+        for (int i = 0; i < 16; i++) consolePalSaved[i] = BG_PALETTE_SUB[240 + i];
+        videoSetModeSub(MODE_5_2D | DISPLAY_BG0_ACTIVE | DISPLAY_BG3_ACTIVE);
+        subBg = bgInitSub(3, BgType_Bmp8, BgSize_B8_256x256, 4, 0);
+        dmaCopy(bottom_bg_pal, BG_PALETTE_SUB, 480);                 // entradas 0..239 (240..255 son de la consola)
+        dmaCopy(bottom_bg_data, bgGetGfxPtr(subBg), 256 * 192);
+    }
 
     STEP("1 consola");
     videoSetMode(MODE_0_2D | DISPLAY_BG0_ACTIVE | DISPLAY_BG1_ACTIVE | DISPLAY_BG2_ACTIVE |

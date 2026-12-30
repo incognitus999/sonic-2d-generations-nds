@@ -11,7 +11,7 @@ Controles
 - B / Y (mantener): boost (con aura)
 - Abajo en el aire: stomp. Abajo corriendo: deslizarse (necesario para pasar bajo techos bajos)
 - R: light speed dash (salta de anillo en anillo si hay anillos cerca)
-- L: cambia la pantalla inferior entre el progreso del nivel y los controles/informacion
+- L: cambia la pantalla inferior entre el progreso del nivel (con fondo ilustrado) y los controles/informacion
 - SELECT: cambiar zoom (100% -> 75% -> 50%)
 - START: (prueba) salta adelante: al siguiente anillo lejano, punto de control o la meta
 - Rieles: al caer sobre uno, Sonic se desliza por el, con cuestas y curvas (A para saltar)
@@ -21,3 +21,5 @@ Controles
 
 Si Sonic cae al vacio o muere, reaparece en el ultimo punto de control o en suelo firme reciente.
 Si el juego se cuelga, la pantalla de abajo muestra "COLGADO en: ..." con el paso donde se detuvo.
+
+Icono de la ROM: icon.bmp (32x32, 16 colores). Fondo inferior: assets/bottom_bg.c (256x192).
