@@ -1,1 +1,0 @@
-NitroFS funciona: este texto esta dentro de la ROM
