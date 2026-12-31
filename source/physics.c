@@ -863,6 +863,18 @@ static void updateInner(Player *p, unsigned held, unsigned pressed) {
                 }
             }
             if (p->ground && !snapGround(p)) { p->ground = 0; p->ys = 0; }
+            /* rieles de lado: un riel que sube puede cruzarse avanzando en horizontal (boost, air dash) */
+            if (!p->ground && p->grindCool == 0 && !p->hurt && !p->stomp && p->airAct != 1) {
+                int px = p->x >> 8, fy = (p->y >> 8) + NAT_FOOT;
+                int top = railTop(px, fy);
+                if (top >= 0 && top <= fy) {                       /* los pies ya estan en el riel o debajo... */
+                    int prev = railTop((p->x - dx) >> 8, top);
+                    if (prev >= 0 && fy <= prev) {                 /* ...y antes del paso estaban encima */
+                        railAttach(p, px, top);
+                        break;
+                    }
+                }
+            }
         }
     }
 
