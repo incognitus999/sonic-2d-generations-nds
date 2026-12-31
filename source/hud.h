@@ -1,0 +1,7 @@
+#pragma once
+void hud_init(void);
+void hud_palette(const unsigned short *sprPal);       /* tras cargar la paleta de una escala */
+int  hud_draw(int oamN, int rings, int gauge);        /* pantalla de arriba; devuelve el siguiente sprite libre */
+void hud_bottom(int show, int pct);                   /* pantalla de abajo */
+void hud_tick(int finished);
+void hud_death(void);

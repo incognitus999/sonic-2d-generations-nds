@@ -23,6 +23,7 @@ static int scaleIdx = 0;
 static int curFrame = -1;
 static int prevTx = -9999, prevTy = -9999;
 static int oamN;
+#include "hud.h"
 static int camLook = 0;
 
 // ---- camara que se adelanta hacia donde mira Sonic (igual en los 3 zooms) ----
@@ -170,6 +171,7 @@ static void applyScale(int k) {
     const ScaleInfo *s = &scales[k];
     dmaCopy(s->pal, BG_PALETTE, 512);
     dmaCopy(s->sprPal, SPRITE_PALETTE, 512);
+    hud_palette(s->sprPal);
     loadGroup(gfxRing, 8, &s->g[G_RING]);
     loadGroup(gfxMoto, 6, &s->g[G_MOTO]);
     loadGroup(gfxSpring, 2, &s->g[G_SPRING]);
@@ -185,7 +187,7 @@ static void applyScale(int k) {
 
 // la pagina 0 muestra el fondo ilustrado (capa 3) y el texto oscuro; la pagina 1, fondo negro y texto claro
 static void applyPageVideo(void) {
-    videoSetModeSub(MODE_5_2D | DISPLAY_BG0_ACTIVE | (hudPage == 0 ? DISPLAY_BG3_ACTIVE : 0));
+    videoSetModeSub(MODE_5_2D | DISPLAY_BG0_ACTIVE | (hudPage == 0 ? DISPLAY_BG3_ACTIVE | DISPLAY_SPR_ACTIVE | DISPLAY_SPR_1D_LAYOUT : 0));
     for (int i = 0; i < 16; i++)
         BG_PALETTE_SUB[240 + i] = (hudPage == 0) ? HUD_TEXT_COLOR : consolePalSaved[i];
 }
@@ -202,21 +204,7 @@ static void drawPage(void) {
 
 static void updatePage(const Player *pl) {
     if (hudPage == 0) {
-        char bar[16], bst[12];
-        int px = pl->x >> 8, goal = ent_checks[NUM_WAYPOINTS - 1][0], pct, fill, b;
-        if (goal < 1) goal = NAT_W;
-        pct = px * 100 / goal; if (pct < 0) pct = 0; if (pct > 100) pct = 100;
-        fill = pct * 14 / 100;
-        for (int i = 0; i < 14; i++) bar[i] = i < fill ? '=' : (i == fill ? '>' : '.');
-        bar[14] = 0;
-        b = (pl->gauge >> 8) / 10; if (b > 10) b = 10; if (b < 0) b = 0;
-        for (int i = 0; i < 10; i++) bst[i] = i < b ? '#' : '-';
-        bst[10] = 0;
-        iprintf("\x1b[6;3HANILLOS: %3d  ", pl->rings);
-        iprintf("\x1b[8;3HBOOST: [%s]", bst);
-        iprintf("\x1b[10;2HSTART [%s] GOAL", bar);
-        iprintf("\x1b[12;3H%3d%%   Tramo %2d / %2d ", pct, curSeg + 1, NUM_SEGS);
-        iprintf("\x1b[14;3HZoom: %s", zoomNames[scaleIdx]);
+        /* la pagina 0 se dibuja con graficos (hud_bottom) */
     } else {
         iprintf("\x1b[11;0HZoom: %s", zoomNames[scaleIdx]);
         iprintf("\x1b[13;0HAnillos: %2d   Boost: %3d%%  ", pl->rings, pl->gauge >> 8);
@@ -300,7 +288,7 @@ int main(int argc, char **argv) {
     }
 
     STEP("3 fondos");
-    oamInit(&oamMain, SpriteMapping_1D_64, false);   /* 64 bytes: direccion hasta 64 KB (banco E) */
+    oamInit(&oamMain, SpriteMapping_1D_128, true);   /* paso de 128 bytes (bancos E y G), paletas extendidas */
 #define ALLOC(gi) oamAllocateGfx(&oamMain, szEnum(scales[0].g[gi].dw, scales[0].g[gi].dh), SpriteColorFormat_256Color)
     gfxSonic = ALLOC(G_SONIC);
     for (int i = 0; i < 8; i++) gfxRing[i] = ALLOC(G_RING);
@@ -311,6 +299,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 2; i++) gfxBuzzer[i] = ALLOC(G_BUZZER);
     for (int i = 0; i < 4; i++) gfxSpinner[i] = ALLOC(G_SPINNER);
 
+    hud_init();
     STEP("4 sprites");
     audio_init();
     STEP("5 audio");
@@ -360,7 +349,7 @@ int main(int argc, char **argv) {
         STAGE("entidades");
         entities_update(&pl);
         if (pl.dead) {                                   // reaparece en una posicion segura reciente
-            player_respawn(&pl); camLook = 0; camSnap(pl.faceLeft);
+            hud_death(); player_respawn(&pl); camLook = 0; camSnap(pl.faceLeft);
             activateSegment(segFor(pl.x >> 8));
         }
 
@@ -450,7 +439,14 @@ int main(int argc, char **argv) {
         }
 
         // ---- entidades ----
-        oamN = 1;
+        {   // HUD: tiempo, anillos y boost arriba; progreso y vidas abajo
+            int goal = ent_checks[NUM_WAYPOINTS - 1][0], pct = goal > 0 ? (pl.x >> 8) * 100 / goal : 0;
+            if (pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+            hud_tick(pct >= 100);
+            oamN = hud_draw(1, pl.rings, pl.gauge >> 8);
+            hud_bottom(hudPage == 0, pct);
+        }
         if (pl.boost || pl.grind == 3) {   // aura del boost (o de la subida por riel), detras de Sonic
             const SprGroup *g = &s->g[G_AURA];
             u16 *gfx = gfxAura[(g_tick >> 1) & 3];
@@ -493,6 +489,7 @@ int main(int argc, char **argv) {
         swiWaitForVBlank();
         bgUpdate();
         oamUpdate(&oamMain);
+        oamUpdate(&oamSub);
 
         if (pendingSwap >= 0 && nextSeg == pendingSwap && nextReady) {   // aun dentro del VBlank: no se nota
             makeCurrent(pendingSwap);
