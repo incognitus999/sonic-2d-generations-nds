@@ -25,6 +25,31 @@ static int prevTx = -9999, prevTy = -9999;
 static int oamN;
 static int camLook = 0;
 
+// ---- camara que se adelanta hacia donde mira Sonic (igual en los 3 zooms) ----
+#define CAM_AHEAD     64      // pixeles de pantalla: Sonic queda a 1/4 del borde que deja atras (0 = centrado)
+#define CAM_MAXSTEP   4       // velocidad maxima del paneo, en pixeles por cuadro
+#define CAM_WAIT      8       // cuadros que debe mirar al otro lado antes de girar la camara
+static int camAhead = CAM_AHEAD << 8;       // desplazamiento actual (8.8)
+static int camDir = 1, camTurn = 0;
+
+static void camSnap(int faceLeft) {
+    camDir = faceLeft ? -1 : 1;
+    camTurn = 0;
+    camAhead = camDir * (CAM_AHEAD << 8);
+}
+
+static void camFollow(int faceLeft) {
+    int want = faceLeft ? -1 : 1;
+    if (want == camDir) camTurn = 0;
+    else if (++camTurn >= CAM_WAIT) { camDir = want; camTurn = 0; }
+    int diff = camDir * (CAM_AHEAD << 8) - camAhead;
+    int step = diff / 16;                               // frena suave al llegar
+    if (step >  (CAM_MAXSTEP << 8)) step =  CAM_MAXSTEP << 8;
+    if (step < -(CAM_MAXSTEP << 8)) step = -(CAM_MAXSTEP << 8);
+    if (step == 0) step = diff;                         // ultimo resto
+    camAhead += step;
+}
+
 // ---- pantalla inferior: pagina 0 = progreso del nivel, pagina 1 = controles e informacion (se cambia con L) ----
 static int hudPage = 0;
 static u16 consolePalSaved[16];
@@ -328,7 +353,7 @@ int main(int argc, char **argv) {
         STAGE("entidades");
         entities_update(&pl);
         if (pl.dead) {                                   // reaparece en una posicion segura reciente
-            player_respawn(&pl); camLook = 0;
+            player_respawn(&pl); camLook = 0; camSnap(pl.faceLeft);
             activateSegment(segFor(pl.x >> 8));
         }
 
@@ -368,7 +393,8 @@ int main(int argc, char **argv) {
         int sy = ((pl.y >> 8) * q) >> 2;
 
         camLook += ((pl.look * 56 * q / 4) - camLook) >> 3;   // mirar arriba/abajo con suavidad
-        int camx = sx - 128, camy = sy - 96 + camLook;
+        camFollow(pl.faceLeft);
+        int camx = sx - 128 + (camAhead >> 8), camy = sy - 96 + camLook;
         if (camx > s->w - 256) camx = s->w - 256;
         if (camx < 0) camx = 0;
         if (camy > s->h - 192) camy = s->h - 192;
