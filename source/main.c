@@ -237,7 +237,7 @@ static void warpAhead(Player *pl) {
     }
     if (tx < 0) return;
     pl->x = tx << 8; pl->y = ty << 8;
-    pl->xs = pl->ys = 0; pl->ground = 0; pl->light = pl->boost = pl->grind = 0; pl->airAct = 0; pl->stomp = 0;
+    pl->xs = pl->ys = 0; pl->ground = 0; pl->light = pl->boost = pl->grind = pl->lpend = 0; pl->airAct = 0; pl->stomp = 0;
     pl->invinc = 60;
     pl->safeX[0] = pl->safeX[1] = tx; pl->safeY[0] = pl->safeY[1] = ty;
     activateSegment(segFor(tx));

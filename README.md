@@ -16,8 +16,8 @@ Controles
 - START: (prueba) salta adelante: al siguiente anillo lejano, punto de control o la meta
 - Rieles: al caer sobre uno, Sonic se desliza: acelera cuesta abajo, frena cuesta arriba y sale con su impulso
   (A para saltar, B para boost)
-- Loops con control total: entra corriendo (minimo 6 px/cuadro) y manten la direccion o B para dar la vuelta.
-  Si sueltas, Sonic se frena; la direccion contraria frena y devuelve; sin velocidad arriba se cae. A salta.
+- Loops obligatorios y con control total: se entra a cualquier velocidad y no se pueden saltar.
+  Para dar la vuelta hay que ir rapido (toma impulso o usa B). Si sueltas se frena; sin velocidad arriba se cae. A salta.
 - Rieles: las curvas suben hasta 90 grados
 - Curvas empinadas: a mas de ~5 px/cuadro Sonic sube por ellas. Las paredes rectas no se suben.
 - Sonic se inclina siguiendo el suelo, las curvas y los rieles. Si se inclina al reves,
