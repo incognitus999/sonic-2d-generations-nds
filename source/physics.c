@@ -256,6 +256,7 @@ static const int FDX[4] = { 1, 0, -1, 0 };      /* 0 derecha, 1 abajo, 2 izquier
 static const int FDY[4] = { 0, 1, 0, -1 };
 #define WALLSPD   1280    /* 5.0: velocidad minima para subir por una pared */
 #define GRINDMAX  4000
+#define RAILCLIMB 3328    /* 13.0: velocidad al subir por un riel empinado */
 
 static int gsolid(const Player *p, int x, int y) { (void)p; return lvl_solid(x, y); }
 
@@ -340,7 +341,11 @@ static void grindStep(Player *p, unsigned held, unsigned pressed) {
         if (++p->gsteps > GRINDMAX) { ok = 0; break; }
     }
     if (!ok) { gRelease(p, 0); return; }
-    if (steps > 0) p->gv += (GRAV * dyT) / steps;          /* la gravedad frena al subir y acelera al bajar */
+    if (p->boost) {                                        /* el boost empuja hacia donde mira Sonic: tambien hacia arriba */
+        if (p->gv < BOOSTSPD) { p->gv += 96; if (p->gv > BOOSTSPD) p->gv = BOOSTSPD; }
+    } else if (steps > 0) {                                /* gravedad: al subir frena la mitad que al bajar acelera */
+        p->gv += (GRAV * dyT) / (dyT < 0 ? 2 * steps : steps);
+    }
     if (p->gv < 0) p->gv = 0;
     gSetCenter(p);
     p->xs = FDX[p->gf] * p->gv; p->ys = 0;
@@ -417,10 +422,10 @@ static void railStep(Player *p, unsigned held, unsigned pressed) {
     int cs = (run << 12) / len, sn = (rise << 12) / len;             /* 256 = 1.0 */
     int v = p->gv, vx, vy, left, d;
 
-    v += (RAIL_SLOPE * sn) / 256;
+    if (sn > 0) v += (RAIL_SLOPE * sn) / 256;                        /* bajar acelera; subir no frena */
     if (p->boost) { if (v < BOOSTSPD) { v += v < 8 * 256 ? 96 : 18; if (v > BOOSTSPD) v = BOOSTSPD; } }
     else {
-        v -= v >> 8;                                                 /* rozamiento suave */
+        if (sn >= 0) v -= v >> 8;                                    /* rozamiento suave (no al subir) */
         d = ((held & IN_RIGHT) ? 1 : 0) - ((held & IN_LEFT) ? 1 : 0);
         v += d * dir * RAIL_PUSH;
     }
@@ -542,9 +547,7 @@ static void steepStep(Player *p, unsigned pressed) {
     int dir = p->gf == 0 ? 1 : -1, v = p->gv;
     int a = steepAngle(p->gx, p->gy, dir);
     int sn = sin_tab[a], cs = sin_tab[(a + 64) & 255];
-    v -= (RAIL_SLOPE * sn) / 256;                              /* la gravedad frena al subir */
-    if (p->boost) { if (v < BOOSTSPD) v += 18; }
-    if (v < RAIL_MIN) v = RAIL_MIN;
+    if (v < RAILCLIMB) v = RAILCLIMB;                          /* subida con frenesi: sin frenar */
     if (v > MAXSPD) v = MAXSPD;
     p->gv = v;
     if (pressed & IN_JUMP) {                                   /* salto: se separa del riel hacia atras */
@@ -599,6 +602,11 @@ static void loopGate(Player *p, int oldx) {
         else if (oldx > cx && p->x <= cx) dir = -1;
         else continue;
         if (y < cy - r - 120 || y > cy + r + 20) continue;
+        {   /* si entre Sonic y el hueco del loop hay terreno, va caminando (o saltando) por encima: no se bloquea */
+            int above = 0;
+            for (int k = y; k < cy - r; k++) if (lvl_solid(ent_loops[i][0], k)) { above = 1; break; }
+            if (above) continue;
+        }
         if (p->ground && !p->grind && !p->hurt && !p->light && y >= cy + r - 16) {
             p->grind = 4; p->lp = i; p->lth = 0; p->ldir = dir; p->gv = p->xs;
             p->ground = 0; p->jumped = 0; p->airUsed = 0; p->airAct = 0; p->stomp = 0; p->rolling = 0; p->crouch = p->lookup = 0;
@@ -684,6 +692,11 @@ static void updateInner(Player *p, unsigned held, unsigned pressed) {
     if (p->boost) {
         if (!(held & IN_BOOST) || p->gauge <= 0) p->boost = 0;
         else { p->gauge -= BOOSTDRAIN; if (p->gauge < 0) p->gauge = 0; }
+    }
+
+    if (p->boost && !p->grind && dir && dir != sgn) {          /* direccion contraria: el boost se voltea */
+        sgn = dir; p->faceLeft = dir < 0;
+        p->xs = dir * (absi(p->xs) > BOOSTSTART ? absi(p->xs) : BOOSTSTART);
     }
 
     if (p->boost != p->boostSnd) { p->boostSnd = p->boost; sfx_boost_loop(p->boost); }

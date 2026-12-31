@@ -418,8 +418,23 @@ int main(int argc, char **argv) {
 
         // ---- entidades ----
         oamN = 1;
-        if (pl.boost)   // aura del boost, detras de Sonic
-            drawSprite(&s->g[G_AURA], gfxAura[(g_tick >> 1) & 3], pl.x >> 8, pl.y >> 8, q, camx, camy, pl.faceLeft);
+        if (pl.boost || pl.grind == 3) {   // aura del boost (o de la subida por riel), detras de Sonic
+            const SprGroup *g = &s->g[G_AURA];
+            u16 *gfx = gfxAura[(g_tick >> 1) & 3];
+            int rot = pl.rot & 255;
+            if (rot >= 3 && rot <= 253) {  // inclinada igual que Sonic (misma matriz afin 0)
+                int scx = sx - camx, scy = sy - camy;
+                int c = sin_tab[(rot + 64) & 255], sn = sin_tab[rot] * ROT_SIGN;
+                int vx = -g->bx0 - g->dw / 2, vy = -g->by0 - g->dh / 2;
+                if (pl.faceLeft) vx = -vx;
+                int ax = scx - ((c * vx + sn * vy) >> 8) - g->dw;
+                int ay = scy - ((-sn * vx + c * vy) >> 8) - g->dh;
+                if (ax > -2 * g->dw && ax < 256 && ay > -2 * g->dh && ay < 192)
+                    oamSet(&oamMain, oamN++, ax, ay, 0, 0, szEnum(g->dw, g->dh), SpriteColorFormat_256Color, gfx,
+                           0, true, false, false, false, false);
+            } else
+                drawSprite(g, gfx, pl.x >> 8, pl.y >> 8, q, camx, camy, pl.faceLeft);
+        }
         for (int i = 0; i < NUM_RINGS; i++)
             if (!g_rings[i].taken)
                 drawSprite(&s->g[G_RING], gfxRing[(g_tick >> 2) & 7], g_rings[i].x, g_rings[i].y, q, camx, camy, 0);
