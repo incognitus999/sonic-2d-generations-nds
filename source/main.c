@@ -29,23 +29,30 @@ static int camLook = 0;
 #define CAM_AHEAD     64      // pixeles de pantalla: Sonic queda a 1/4 del borde que deja atras (0 = centrado)
 #define CAM_MAXSTEP   4       // velocidad maxima del paneo, en pixeles por cuadro
 #define CAM_WAIT      8       // cuadros que debe mirar al otro lado antes de girar la camara
+#define CAM_IDLE      36      // adelanto al estar quieto (mas cerca del centro, sin llegar a centrar)
+#define CAM_IDLE_WAIT 20      // cuadros quieto antes de empezar a acercarse al centro
+static int camStill = 0;
 static int camAhead = CAM_AHEAD << 8;       // desplazamiento actual (8.8)
 static int camDir = 1, camTurn = 0;
 
 static void camSnap(int faceLeft) {
     camDir = faceLeft ? -1 : 1;
-    camTurn = 0;
+    camTurn = camStill = 0;
     camAhead = camDir * (CAM_AHEAD << 8);
 }
 
-static void camFollow(int faceLeft) {
+static void camFollow(int faceLeft, int still) {
     int want = faceLeft ? -1 : 1;
     if (want == camDir) camTurn = 0;
     else if (++camTurn >= CAM_WAIT) { camDir = want; camTurn = 0; }
-    int diff = camDir * (CAM_AHEAD << 8) - camAhead;
+    if (!still) camStill = 0;
+    else if (camStill < CAM_IDLE_WAIT) camStill++;
+    int idle = camStill >= CAM_IDLE_WAIT;
+    int diff = camDir * ((idle ? CAM_IDLE : CAM_AHEAD) << 8) - camAhead;
+    int maxStep = idle ? 1 << 8 : CAM_MAXSTEP << 8;     // quieto: se acomoda despacio
     int step = diff / 16;                               // frena suave al llegar
-    if (step >  (CAM_MAXSTEP << 8)) step =  CAM_MAXSTEP << 8;
-    if (step < -(CAM_MAXSTEP << 8)) step = -(CAM_MAXSTEP << 8);
+    if (step >  maxStep) step =  maxStep;
+    if (step < -maxStep) step = -maxStep;
     if (step == 0) step = diff;                         // ultimo resto
     camAhead += step;
 }
@@ -393,7 +400,7 @@ int main(int argc, char **argv) {
         int sy = ((pl.y >> 8) * q) >> 2;
 
         camLook += ((pl.look * 56 * q / 4) - camLook) >> 3;   // mirar arriba/abajo con suavidad
-        camFollow(pl.faceLeft);
+        camFollow(pl.faceLeft, pl.ground && !pl.grind && pl.xs == 0);
         int camx = sx - 128 + (camAhead >> 8), camy = sy - 96 + camLook;
         if (camx > s->w - 256) camx = s->w - 256;
         if (camx < 0) camx = 0;
