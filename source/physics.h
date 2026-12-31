@@ -29,6 +29,8 @@ typedef struct {
     int dashT, dvx, dvy;                 /* aro de impulso: cuadros restantes y velocidad */
     int grind, gx, gy, gf, ghand, gv, gacc;   /* modo contorno: 1 = riel, 2 = pared/curva; gx,gy: pixel del borde */
     int gflat, gsince, gtip, gsteps, grindCool, gdx, gdy;
+    int ox, oy;                          /* riel vertical: separacion del centro respecto al riel (8.8) */
+    int lp, lth, ldir;                   /* loop: cual, angulo (8.8 de 256avos) y sentido */
     int rot;                             /* inclinacion del sprite, en 256avos de vuelta (antihorario) */
     int safeX[2], safeY[2], safeT;       /* ultimas posiciones seguras (para reaparecer) */
     int boostSnd;      /* estado del sonido de boost */

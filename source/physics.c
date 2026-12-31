@@ -99,6 +99,10 @@ static int isqrt(int v) {
     return r;
 }
 
+static int steepAngle(int gx, int gy, int dir);
+static int railSteep(int x, int top, int dir);
+static int steepStart(Player *p, int x, int top, int dir);
+
 void player_init(Player *p) {
     p->x = NAT_START_X << 8;
     p->y = (NAT_START_Y - 90) << 8;
@@ -114,7 +118,7 @@ void player_init(Player *p) {
     p->crouch = p->lookup = p->lookTimer = p->look = 0;
     p->light = p->lightTimer = 0;
     p->grind = p->gx = p->gy = p->gf = p->ghand = p->gv = p->gacc = 0; p->gflat = p->gsince = p->gtip = p->gsteps = p->grindCool = p->gdx = p->gdy = 0;
-    p->dashT = p->dvx = p->dvy = 0; p->rot = 0;
+    p->dashT = p->dvx = p->dvy = 0; p->rot = 0; p->ox = p->oy = p->lp = p->lth = p->ldir = 0;
     p->safeX[0] = p->safeX[1] = p->x >> 8; p->safeY[0] = p->safeY[1] = (p->y >> 8) + 40; p->safeT = 0;
 }
 
@@ -439,6 +443,7 @@ static void railStep(Player *p, unsigned held, unsigned pressed) {
             return;
         }
         p->x = nx; p->gy = top;
+        if (railSteep(nx >> 8, top, dir) && steepStart(p, nx >> 8, top, dir)) return;   /* curva hacia arriba */
     }
     p->y = railY(p->x, p->gy) - (NAT_FOOT << 8);
     p->xs = vx; p->ys = 0; p->faceLeft = dir < 0;
@@ -470,6 +475,11 @@ static void updateRot(Player *p) {
     if (p->grind == 1) {
         int run, rise = railRise(p->x >> 8, p->gy, &run);
         target = atan2_256(-rise, run);
+    } else if (p->grind == 3) {
+        int dir = p->gf == 0 ? 1 : -1;
+        target = steepAngle(p->gx, p->gy, dir) * dir;
+    } else if (p->grind == 4) {
+        target = (p->lth >> 8) * p->ldir;
     } else if (p->grind) {
         int hx = p->gdx, hy = p->gdy, nx, ny;
         if (hx == 0 && hy == 0) { hx = FDX[p->gf]; hy = FDY[p->gf]; }
@@ -491,6 +501,128 @@ static void updateRot(Player *p) {
     if (absi(diff) <= 2) p->rot = target & 255;
 }
 
+/* ---- rieles empinados (mas de 45 grados, hasta 90): se siguen por filas ----
+   grind 3: gx = cara del riel en la fila gy. gf = sentido horizontal con el que se llego (0 derecha, 2 izquierda). */
+static int railFace(int y, int xref, int dir) {
+    for (int d = 0; d <= 6; d++) {
+        int a = xref - d, b = xref + d;
+        if (lvl_rail(a, y) && !lvl_rail(a - dir, y)) return a;
+        if (d && lvl_rail(b, y) && !lvl_rail(b - dir, y)) return b;
+    }
+    return -1;
+}
+
+/* inclinacion del riel empinado sobre la horizontal (64 = vertical) */
+static int steepAngle(int gx, int gy, int dir) {
+    int x = gx, y = gy;
+    for (int i = 0; i < RAIL_SPAN; i++) { int t = railFace(y - 1, x, dir); if (t < 0) break; x = t; y--; }
+    if (y == gy) return 64;
+    return atan2_256(gy - y, (x - gx) * dir);
+}
+
+/* 1 si desde (x, top) el riel sube a mas de 45 grados */
+static int railSteep(int x, int top, int dir) {
+    int y = top;
+    for (int i = 1; i <= 4; i++) { int t = railTop(x + dir * i, y); if (t < 0) return 1; y = t; }
+    return top - y >= 5;
+}
+
+static int steepStart(Player *p, int x, int top, int dir) {
+    int f = -1;
+    for (int i = 0; i <= 12 && f < 0; i++)
+        if (lvl_rail(x + dir * i, top - 1) && !lvl_rail(x + dir * (i - 1), top - 1)) f = x + dir * i;
+    if (f < 0) return 0;
+    p->grind = 3; p->gx = f; p->gy = top - 1; p->gacc = 0;
+    p->ox = (x - f) << 8; p->oy = -(NAT_FOOT - 1) << 8;       /* parte de donde estaba: sin saltos */
+    return 1;
+}
+
+static void steepStep(Player *p, unsigned pressed) {
+    int dir = p->gf == 0 ? 1 : -1, v = p->gv;
+    int a = steepAngle(p->gx, p->gy, dir);
+    int sn = sin_tab[a], cs = sin_tab[(a + 64) & 255];
+    v -= (RAIL_SLOPE * sn) / 256;                              /* la gravedad frena al subir */
+    if (p->boost) { if (v < BOOSTSPD) v += 18; }
+    if (v < RAIL_MIN) v = RAIL_MIN;
+    if (v > MAXSPD) v = MAXSPD;
+    p->gv = v;
+    if (pressed & IN_JUMP) {                                   /* salto: se separa del riel hacia atras */
+        p->grind = 0; p->grindCool = 20;
+        p->xs = dir * (v * cs - JUMPSPD * sn) / 256;
+        p->ys = -(v * sn) / 256 - (JUMPSPD * cs) / 256;
+        p->jumped = 1; p->airUsed = 0;
+        sfx_play(SFX_JUMP);
+        return;
+    }
+    for (p->gacc += v; p->gacc >= 256; p->gacc -= 256) {
+        int f = railFace(p->gy - 1, p->gx, dir);
+        if (f < 0) {                                           /* fin del riel: sale disparado */
+            p->grind = 0; p->grindCool = 20;
+            if (v < 9 * 256) v = 9 * 256;                      /* alcanza el aro que hay arriba */
+            p->xs = dir * (v * cs) / 256; p->ys = -(v * sn) / 256;
+            return;
+        }
+        if (f != p->gx) p->gacc -= 100;                        /* en diagonal el paso es mas largo */
+        p->gx = f; p->gy--;
+    }
+    {   /* el centro se acerca poco a poco a la normal del riel */
+        int tx = -dir * sn * NAT_FOOT, ty = -cs * NAT_FOOT, dx = tx - p->ox, dy = ty - p->oy;
+        if (dx > 768) dx = 768; if (dx < -768) dx = -768;
+        if (dy > 768) dy = 768; if (dy < -768) dy = -768;
+        p->ox += dx; p->oy += dy;
+    }
+    p->x = (p->gx << 8) + p->ox; p->y = (p->gy << 8) + p->oy;
+    p->xs = dir * v; p->ys = 0; p->faceLeft = dir < 0;
+}
+
+/* ---- loops 360 con fisica: ent_loops = {centro x, centro y, radio del recorrido del centro de Sonic} ---- */
+#define LOOPMIN  1536      /* 6.0: velocidad minima para entrar */
+#define LOOPGRAV (GRAV / 2)
+
+static void tryLoop(Player *p, int oldx) {
+    if (!p->ground || p->grind || p->hurt || p->light || p->grindCool > 0 || absi(p->xs) < LOOPMIN) return;
+    for (int i = 0; i < NUM_LOOPS; i++) {
+        int cx = ent_loops[i][0] << 8, dir = p->xs > 0 ? 1 : -1;
+        if (absi((p->y >> 8) - (ent_loops[i][1] + ent_loops[i][2])) > 16) continue;
+        if (dir > 0 ? !(oldx < cx && p->x >= cx) : !(oldx > cx && p->x <= cx)) continue;
+        p->grind = 4; p->lp = i; p->lth = 0; p->ldir = dir; p->gv = absi(p->xs);
+        p->ground = 0; p->jumped = 0; p->airUsed = 0; p->airAct = 0; p->stomp = 0; p->crouch = p->lookup = 0;
+        return;
+    }
+}
+
+static void loopStep(Player *p, unsigned pressed) {
+    int cx = ent_loops[p->lp][0], cy = ent_loops[p->lp][1], r = ent_loops[p->lp][2];
+    int dir = p->ldir, v = p->gv, a, sn, cs;
+    a = (p->lth >> 8) & 255; sn = sin_tab[a]; cs = sin_tab[(a + 64) & 255];
+    v -= (LOOPGRAV * sn) / 256;
+    if (p->boost && v < BOOSTSPD) { v += 96; if (v > BOOSTSPD) v = BOOSTSPD; }
+    if (v > MAXSPD) v = MAXSPD;
+    if (pressed & IN_JUMP) {                                   /* salta hacia el centro */
+        p->grind = 0; p->grindCool = 30;
+        p->xs = dir * (v * cs - JUMPSPD * sn) / 256;
+        p->ys = -(v * sn + JUMPSPD * cs) / 256;
+        p->jumped = 1; sfx_play(SFX_JUMP);
+        return;
+    }
+    p->lth += v * 41 / r;
+    if (p->lth >= 256 * 256 || p->lth < 0) {                   /* vuelta completa, o se devolvio */
+        p->x = cx << 8; p->y = (cy + r) << 8;
+        p->grind = 0; p->grindCool = 30; p->ground = 1; p->ys = 0;
+        p->xs = dir * v; if (v) p->faceLeft = p->xs < 0;
+        snapGround(p);
+        return;
+    }
+    a = (p->lth >> 8) & 255; sn = sin_tab[a]; cs = sin_tab[(a + 64) & 255];
+    p->gv = v;
+    p->x = (cx << 8) + dir * r * sn; p->y = (cy << 8) + r * cs;
+    p->xs = dir * v; p->ys = 0; p->faceLeft = dir < 0;
+    if (cs < 0 && v * v < LOOPGRAV * r * -cs) {                /* sin velocidad arriba: se cae */
+        p->grind = 0; p->grindCool = 30;
+        p->xs = dir * (v * cs) / 256; p->ys = -(v * sn) / 256;
+    }
+}
+
 void player_update(Player *p, unsigned held, unsigned pressed) {
     int dir;
     int sgn;
@@ -502,7 +634,7 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
         held &= ~(IN_BOOST | IN_JUMP | IN_DOWN | IN_UP | IN_LIGHT | IN_LEFT | IN_RIGHT);
         pressed = 0;
         p->boost = 0; p->airAct = 0; p->stomp = 0; p->light = 0;
-        if (p->grind == 1) { p->grind = 0; p->grindCool = 20; }
+        if (p->grind != 2) { p->grind = 0; p->grindCool = 20; }
         else if (p->grind) gRelease(p, 0);
     }
     p->look = 0;
@@ -542,7 +674,10 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
 
     if (!p->grind) tryRail(p);
     if (p->grind) {
-        if (p->grind == 1) railStep(p, held, pressed); else grindStep(p, held, pressed);
+        if (p->grind == 1) railStep(p, held, pressed);
+        else if (p->grind == 3) steepStep(p, pressed);
+        else if (p->grind == 4) loopStep(p, pressed);
+        else grindStep(p, held, pressed);
         updateRot(p); animate(p, dir); return;
     }
 
@@ -655,6 +790,7 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
     }
 
     /* movimiento horizontal, 1 px por paso */
+    int oldx = p->x;
     {
         int steps = (absi(p->xs) >> 8) + 1;
         int dx = p->xs / steps;
@@ -683,8 +819,10 @@ void player_update(Player *p, unsigned held, unsigned pressed) {
         }
     }
 
+    tryLoop(p, oldx);
+
     /* movimiento vertical en el aire, 1 px por paso */
-    if (!p->ground) {
+    if (!p->ground && p->grind != 4) {
         int steps = (absi(p->ys) >> 8) + 1;
         int dy = p->ys / steps;
         for (int i = 0; i < steps; i++) {
