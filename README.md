@@ -14,7 +14,9 @@ Controles
 - L: cambia la pantalla inferior entre el progreso del nivel (con fondo ilustrado) y los controles/informacion
 - SELECT: cambiar zoom (100% -> 75% -> 50%)
 - START: (prueba) salta adelante: al siguiente anillo lejano, punto de control o la meta
-- Rieles: al caer sobre uno, Sonic se desliza por el, con cuestas y curvas (A para saltar)
+- Rieles: al caer sobre uno, Sonic se desliza: acelera cuesta abajo, frena cuesta arriba y sale con su impulso
+  (A para saltar, B para boost)
+- Los loops ya no son automaticos: Sonic pasa de largo
 - Curvas empinadas: a mas de ~5 px/cuadro Sonic sube por ellas. Las paredes rectas no se suben.
 - Sonic se inclina siguiendo el suelo, las curvas y los rieles. Si se inclina al reves,
   cambiar ROT_SIGN a -1 en source/main.c

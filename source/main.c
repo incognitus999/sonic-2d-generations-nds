@@ -237,7 +237,7 @@ static void warpAhead(Player *pl) {
     }
     if (tx < 0) return;
     pl->x = tx << 8; pl->y = ty << 8;
-    pl->xs = pl->ys = 0; pl->ground = 0; pl->loop = pl->light = pl->boost = pl->grind = 0; pl->airAct = 0; pl->stomp = 0;
+    pl->xs = pl->ys = 0; pl->ground = 0; pl->light = pl->boost = pl->grind = 0; pl->airAct = 0; pl->stomp = 0;
     pl->invinc = 60;
     pl->safeX[0] = pl->safeX[1] = tx; pl->safeY[0] = pl->safeY[1] = ty;
     activateSegment(segFor(tx));
@@ -398,7 +398,7 @@ int main(int argc, char **argv) {
             bool hide = (ox <= -dw || ox >= 256 || oy <= -dh || oy >= 192) ||
                         (pl.invinc > 0 && (g_tick & 2));
             int rot = pl.rot & 255;
-            if (!hide && rot >= 3 && rot <= 253 && !pl.loop) {
+            if (!hide && rot >= 3 && rot <= 253) {
                 // Sonic inclinado: sprite con matriz afin, girado alrededor de su origen
                 int c = sin_tab[(rot + 64) & 255], sn = sin_tab[rot] * ROT_SIGN;
                 int vx = -g->bx0 - dw / 2, vy = -g->by0 - dh / 2;          // origen respecto al centro del sprite

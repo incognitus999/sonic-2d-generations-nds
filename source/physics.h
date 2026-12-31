@@ -24,7 +24,6 @@ typedef struct {
     int hurt, invinc;  /* cuadros de retroceso / invencibilidad */
     int rings;
     int dead;
-    int loop, loopIdx, loopA8, loopDir; /* recorriendo un loop */
     int crouch, lookup, lookTimer, look; /* agachado / mirando arriba; look: -1 arriba, 1 abajo (camara) */
     int light, lightTimer;               /* light speed dash por anillos */
     int dashT, dvx, dvy;                 /* aro de impulso: cuadros restantes y velocidad */

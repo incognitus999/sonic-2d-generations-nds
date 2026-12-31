@@ -84,7 +84,7 @@ void entities_update(Player *p) {
         if (s->timer > 0) s->timer--;
         if (absi(px - s->x) < 20 && p->ys >= 0 &&
             py + NAT_FOOT >= s->y - 16 && py + NAT_FOOT <= s->y + 12) {
-            p->ys = -s->strength * 256; p->ground = 0; sfx_play(SFX_SPRING); p->jumped = 0; p->airAct = 0; p->airUsed = 0;
+            p->ys = -s->strength * 256; p->ground = 0; p->grind = 0; sfx_play(SFX_SPRING); p->jumped = 0; p->airAct = 0; p->airUsed = 0;
             p->stomp = 0; s->timer = 20;
         }
     }
@@ -97,7 +97,7 @@ void entities_update(Player *p) {
             if (dir == 0) { p->xs = st * 256; p->faceLeft = 0; }
             else if (dir == 1) { p->xs = -st * 256; p->faceLeft = 1; }
             else { p->ys = st * 256; p->ground = 0; }
-            p->rolling = 0; p->boost = 0; p->airAct = 0; p->stomp = 0; p->airUsed = 0;
+            p->rolling = 0; p->boost = 0; p->airAct = 0; p->stomp = 0; p->airUsed = 0; p->grind = 0;
             sfx_play(SFX_SPRING); boostCool = 20;
         }
     }
@@ -109,7 +109,7 @@ void entities_update(Player *p) {
             int a = ((ang % 360) + 360) % 360, idx = (a * 256 / 360) & 255;
             int c = sin_tab[(idx + 64) & 255], s = sin_tab[idx];      /* cos y sin con 256 = 1.0 */
             p->dvx = (c * 10 * 256) >> 8; p->dvy = -((s * 10 * 256) >> 8);   /* velocidad 10, como en el juego */
-            p->dashT = 24; p->airAct = 3; p->ground = 0; p->boost = 0; p->stomp = 0; p->jumped = 1; p->light = 0;
+            p->dashT = 24; p->grind = 0; p->airAct = 3; p->ground = 0; p->boost = 0; p->stomp = 0; p->jumped = 1; p->light = 0;
             p->xs = p->dvx; p->ys = p->dvy;
             sfx_play(SFX_BOOST);
         }
@@ -130,7 +130,8 @@ void entities_update(Player *p) {
     /* aceleradores: empujan hacia la derecha */
     for (int i = 0; i < NUM_BOOSTS; i++) {
         int x0 = ent_boosts[i][0], y0 = ent_boosts[i][1], w = ent_boosts[i][2], h = ent_boosts[i][3];
-        if (p->ground && px > x0 && px < x0 + w && py + NAT_FOOT > y0 - 4 && py + NAT_FOOT < y0 + h + 12) {
+        if ((p->ground || p->grind == 1) && px > x0 && px < x0 + w && py + NAT_FOOT > y0 - 4 && py + NAT_FOOT < y0 + h + 12) {
+            if (p->grind == 1) { p->gf = 0; if (p->gv < 14 * 256) p->gv = 14 * 256; }
             if (p->xs < 14 * 256) p->xs = 14 * 256;
             p->faceLeft = 0; p->rolling = 0;
             if (boostCool == 0) { sfx_play(SFX_BOOST); boostCool = 40; }
