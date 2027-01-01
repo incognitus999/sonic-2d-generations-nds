@@ -8,9 +8,9 @@ src = open('tools/gen_tricks.py').read()
 exec(src.split('# ---- Sonic:')[0])
 
 # nombre, primer cuadro, ultimo, cuadro donde repite, velocidad (8.8)
-ANIMS = [('WAIT',145,176,150,59), ('PUSH',35,42,35,51), ('AIRFALL',48,50,49,51), ('FLY',51,54,51,51),
+ANIMS = [('WAIT',145,176,150,59), ('PUSH',35,42,35,51), ('AIRFALL',48,50,49,51), ('RISE',51,54,51,51),
   ('GRIND',82,83,82,51), ('WOBBLEA',66,73,66,77), ('WOBBLEB',74,81,74,77), ('DIE',193,193,193,0),
-  ('FLIP',92,104,104,64), ('SHOOM',194,198,197,51), ('ROTATE',199,210,199,64), ('SPIN',392,395,392,46),
+  ('FLIP',92,104,104,64), ('HANG',179,181,179,51), ('SPIN',392,395,392,46),
   ('RANKA',267,299,299,64), ('RANKB',300,325,325,64), ('RANKC',326,362,362,64), ('RANKD',363,383,383,64),
   ('RANKWAIT',384,391,384,46)]
 ox, oy, son = sprite('sprPlayerSonic')

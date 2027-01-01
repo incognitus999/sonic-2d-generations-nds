@@ -214,7 +214,7 @@ static int slopeAt(const Player *p) {
 typedef struct { short start, len, loop; } AnimDef;
 enum { A_IDLE, A_WALK, A_RUN, A_FAST, A_JUMP, A_FALL, A_SKID, A_SLIDE, A_CROUCH, A_LOOKUP, A_HURT, A_STOMPF, A_STOMPEND, A_LIGHT,
        A_TRICK, A_TRICK1, A_TRICK2, A_TRICK3,
-       A_WAIT, A_PUSH, A_AIRFALL, A_FLY, A_GRIND, A_WOBBLEA, A_WOBBLEB, A_DIE, A_FLIP, A_SHOOM, A_ROTATE, A_SPIN,
+       A_WAIT, A_PUSH, A_AIRFALL, A_RISE, A_GRIND, A_WOBBLEA, A_WOBBLEB, A_DIE, A_FLIP, A_HANG, A_SPIN,
        A_RANKA, A_RANKB, A_RANKC, A_RANKD, A_RANKWAIT };
 #define XA(n) { SPR_NFRAMES + 26 + X_##n##_BASE, X_##n##_LEN, X_##n##_LOOP }
 static const AnimDef animDefs[] = {
@@ -227,8 +227,8 @@ static const AnimDef animDefs[] = {
     { ANIM_STOMPEND_START, ANIM_STOMPEND_LEN, 2 }, { ANIM_LIGHT_START, ANIM_LIGHT_LEN, 0 },
     /* acrobacias: cuadros 0..25 de trick*.bin, se quedan en la ultima pose */
     { SPR_NFRAMES, 8, 7 }, { SPR_NFRAMES + 8, 11, 10 }, { SPR_NFRAMES + 19, 2, 1 }, { SPR_NFRAMES + 21, 5, 4 },
-    XA(WAIT), XA(PUSH), XA(AIRFALL), XA(FLY), XA(GRIND), XA(WOBBLEA), XA(WOBBLEB), XA(DIE), XA(FLIP), XA(SHOOM),
-    XA(ROTATE), XA(SPIN), XA(RANKA), XA(RANKB), XA(RANKC), XA(RANKD), XA(RANKWAIT)
+    XA(WAIT), XA(PUSH), XA(AIRFALL), XA(RISE), XA(GRIND), XA(WOBBLEA), XA(WOBBLEB), XA(DIE), XA(FLIP), XA(HANG),
+    XA(SPIN), XA(RANKA), XA(RANKB), XA(RANKC), XA(RANKD), XA(RANKWAIT)
 };
 
 #define SET(n) (a = A_##n, spd = X_##n##_SPD)
@@ -250,7 +250,8 @@ static int ledge(const Player *p) {
 
 static void animate(Player *p, int dir) {
     int a, sp = absi(p->xs), spd, still;
-    if (p->flipT) { p->flipT--; if (p->ground || p->grind) p->flipT = 0; }
+    /* la voltereta dura hasta aterrizar o hasta hacer otra cosa (y se queda en la ultima pose) */
+    if (p->ground || p->grind || p->airAct || p->stomp || p->hurt || p->hang || !p->jumped) p->flipT = 0;
     if (p->spinT) { p->spinT--; if (!p->ground) p->spinT = 0; }
     if (p->hang) p->hang--;
 
@@ -267,7 +268,7 @@ static void animate(Player *p, int dir) {
         static const int sp3[4] = { 46, 115, 102, 115 };
         a = A_TRICK + p->trickPose; spd = sp3[p->trickPose];
     }
-    else if (p->hang) SET(ROTATE);
+    else if (p->hang) SET(HANG);
     else if (p->rank && still) { a = A_RANKA + p->rank - 1; spd = X_RANKA_SPD; }
     else if (p->rank && p->ground && sp < 256) SET(RANKWAIT);
     else if (p->grind == 1) SET(GRIND);
@@ -277,10 +278,9 @@ static void animate(Player *p, int dir) {
     else if (p->stomp == 1) { spd = 0; a = A_STOMPF; }
     else if (p->stomp == 2) { spd = 46; a = A_STOMPEND; }
     else if (!p->ground && p->grind != 4) {
-        if (p->airAct == 2) SET(FLY);
-        else if (p->flipT && !p->airAct) SET(FLIP);
-        else if (p->jumped || p->airAct) { spd = 90; a = A_JUMP; }
-        else if (p->ys < 0) SET(SHOOM);
+        if (p->flipT) SET(FLIP);
+        else if (p->jumped || p->airAct) { spd = 90; a = A_JUMP; }   /* bola, tambien en el impulso aereo */
+        else if (p->ys < 0) SET(RISE);                               /* resorte, poste o grua */
         else SET(AIRFALL);
     } else if (p->rolling) { spd = 51; a = A_SLIDE; }
     else if (p->spinT) SET(SPIN);
