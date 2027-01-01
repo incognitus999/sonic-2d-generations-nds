@@ -1,17 +1,90 @@
 #include <nds.h>
+#include <string.h>
 #include "hud.h"
 #include "hud_data.h"
 static u16 *gTop[2], *gTime[13], *gRing[10], *gBoost[2];
 static u16 *sLife[10], *sMark, *sStar;
 static unsigned frames;
-static int lives = 5, boostLv = -1, lastX = -1, anim, bg;
+static int lives = 5, lastX = -1, anim = -1, bg;
+static unsigned runT;                       /* reloj propio del icono que corre */
 
 void hud_death(void) { if (lives > 0) lives--; }
 void hud_tick(int finished) { if (!finished) frames++; }
 
 static void put(u16 *dst, const u8 *src, int n) { dmaCopy(src, dst, n); }
-static void loadBoost(int lv) {
-    for (int h = 0; h < 2; h++) put(gBoost[h], hud_boost + (lv * 2 + h) * 4096, 4096);
+
+/* Barra de boost: en vez de 11 imagenes fijas, se compone en vivo mezclando la barra
+   vacia (nivel 0) y la llena (nivel 10), pixel a pixel, siguiendo el borde inclinado. */
+#define BOOST_BYTES 8192
+static u8 boostBuf[BOOST_BYTES] __attribute__((aligned(32)));
+static u16 bPos[4096], bKey[4096];          /* pixeles que forman el relleno */
+static int bN, kMin, kMax;
+static int shown = -1, ghost, lastSig = -1;
+static u8 cWhite, cGold, cLight;
+static unsigned btick;
+
+static u8 nearest(int r, int g, int b) {
+    int best = 1, bd = 1 << 30;
+    for (int i = 1; i < HUD_MAIN_NCOL; i++) {
+        int c = hud_main_pal[i];
+        int dr = (c & 31) - (r >> 3), dg = ((c >> 5) & 31) - (g >> 3), db = ((c >> 10) & 31) - (b >> 3);
+        int d = dr * dr + dg * dg + db * db;
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+/* posicion dentro de los dos sprites de 64x64 (tiles de 8x8) */
+static int boostOff(int x, int y) {
+    return (x >> 6) * 4096 + ((y >> 3) * 8 + ((x & 63) >> 3)) * 64 + (y & 7) * 8 + (x & 7);
+}
+static void boostSetup(void) {
+    bN = 0; kMin = 1 << 30; kMax = 0;
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 128; x++) {
+            int o = boostOff(x, y);
+            if (hud_boost[o] == hud_boost[10 * BOOST_BYTES + o]) continue;
+            int k = x * 32 + y * 9;              /* 9/32 = inclinacion del borde */
+            if (bN < 4096) { bPos[bN] = y << 7 | x; bKey[bN] = k; bN++; }
+            if (k < kMin) kMin = k;
+            if (k > kMax) kMax = k;
+        }
+    cWhite = nearest(255, 255, 255); cGold = nearest(226, 184, 70); cLight = nearest(150, 250, 255);
+}
+static int limitFor(int v) {                     /* v: 0..100*256 */
+    return v <= 0 ? 0 : kMin + (int)((long long)(kMax + 1 - kMin) * v / (100 * 256));
+}
+static void boostUpdate(int gauge, int boosting) {
+    btick++;
+    if (gauge < 0) gauge = 0;
+    if (gauge > 100 * 256) gauge = 100 * 256;
+    if (shown < 0) shown = ghost = gauge;
+    if (gauge > shown + 512) shown += 512;       /* al recargar sube de forma fluida */
+    else shown = gauge;
+    if (ghost <= shown) ghost = shown;
+    else { ghost -= (ghost - shown) / 32 + 8; if (ghost < shown) ghost = shown; }   /* estela de lo gastado */
+    int lim = limitFor(shown), glim = limitFor(ghost);
+    int sig = boosting ? -1 : lim * 8192 + glim; /* sin cambios no se vuelve a copiar */
+    if (sig >= 0 && sig == lastSig) return;
+    lastSig = sig;
+    memcpy(boostBuf, hud_boost, BOOST_BYTES);
+    for (int i = 0; i < bN; i++) {
+        int x = bPos[i] & 127, y = bPos[i] >> 7, k = bKey[i], o = boostOff(x, y);
+        u8 c;
+        if (k < lim) {
+            c = hud_boost[10 * BOOST_BYTES + o];
+            if (boosting) {
+                if (lim - k < 96) c = (btick & 2) ? cWhite : cGold;          /* punta chispeante */
+                else {
+                    int f = (x + y - (int)btick * 3) & 15;                    /* energia que fluye */
+                    if (f < 2) c = cWhite; else if (f < 6) c = cLight;
+                }
+            } else if (lim - k < 64 && shown < 100 * 256) c = cGold;
+        } else if (k < glim) c = (btick & 4) ? cWhite : cGold;
+        else continue;
+        boostBuf[o] = c;
+    }
+    DC_FlushRange(boostBuf, BOOST_BYTES);
+    for (int h = 0; h < 2; h++) dmaCopy(boostBuf + h * 4096, gBoost[h], 4096);
 }
 /* paletas extendidas: la 0 es la del juego, la 1 la del HUD (colores exactos) */
 void hud_palette(const unsigned short *sprPal) {
@@ -22,7 +95,7 @@ void hud_palette(const unsigned short *sprPal) {
     for (int i = 0; i < 2; i++) put(gTop[i], hud_top + i * 256, 256);
     for (int i = 0; i < 13; i++) put(gTime[i], hud_time + i * 256, 256);
     for (int i = 0; i < 10; i++) put(gRing[i], hud_ring + i * 128, 128);
-    boostLv = -1;
+    lastSig = -1;
 }
 static u16 *subGfx(const u8 *src, SpriteSize sz, int bytes) {
     u16 *g = oamAllocateGfx(&oamSub, sz, SpriteColorFormat_256Color);
@@ -42,13 +115,14 @@ void hud_init(void) {
     for (int i = 0; i < 10; i++) sLife[i] = subGfx(hud_life + i * 512, SpriteSize_16x32, 512);
     sMark = oamAllocateGfx(&oamSub, SpriteSize_32x32, SpriteColorFormat_256Color);
     sStar = subGfx(hud_star, SpriteSize_32x32, 1024);
+    boostSetup();
     bg = 3;                                           /* capa del fondo ilustrado */
 }
 static int spr(OamState *o, int n, int x, int y, SpriteSize sz, u16 *g) {
     oamSet(o, n, x, y, 0, o == &oamMain ? 1 : 0, sz, SpriteColorFormat_256Color, g, -1, false, false, false, false, false);
     return n + 1;
 }
-int hud_draw(int n, int rings, int gauge) {
+int hud_draw(int n, int rings, int gauge, int boosting) {
     unsigned cs = (unsigned)((u64)frames * 100 / 60);
     int m = (cs / 6000) % 10, s = (cs / 100) % 60, c = cs % 100;
     int txt[7] = { m, 10, s / 10, s % 10, 11, c / 10, c % 10 };
@@ -60,10 +134,7 @@ int hud_draw(int n, int rings, int gauge) {
     if (rings >= 100) { n = spr(&oamMain, n, x, 21, SpriteSize_8x16, gRing[rings / 100]); x += 8; }
     if (rings >= 10)  { n = spr(&oamMain, n, x, 21, SpriteSize_8x16, gRing[rings / 10 % 10]); x += 8; }
     n = spr(&oamMain, n, x, 21, SpriteSize_8x16, gRing[rings % 10]);
-    int lv = gauge / 10;
-    if (lv < 0) lv = 0;
-    if (lv > 10) lv = 10;
-    if (lv != boostLv) { boostLv = lv; loadBoost(lv); }
+    boostUpdate(gauge, boosting);
     for (int h = 0; h < 2; h++) n = spr(&oamMain, n, 4 + h * 64, 128, SpriteSize_64x64, gBoost[h]);
     return n;
 }
@@ -77,8 +148,9 @@ void hud_bottom(int show, int pct) {
     oamClear(&oamSub, 0, 16);
     if (show) {
         int mx = 66 + pct * 128 / 100;
-        if (mx != lastX) { bar(mx); anim = (anim + 1) & 7; lastX = mx; dmaCopy(hud_mark + anim * 1024, sMark, 1024); }
-        else if (anim == 0) dmaCopy(hud_mark, sMark, 1024);
+        if (mx != lastX) { bar(mx); lastX = mx; }
+        int f = (++runT >> 2) & 7;                   /* corre siempre: un cuadro cada 4 */
+        if (f != anim) { anim = f; dmaCopy(hud_mark + anim * 1024, sMark, 1024); }
         spr(&oamSub, 0, mx - 16, 57, SpriteSize_32x32, sMark);
         spr(&oamSub, 1, mx - 16, 59, SpriteSize_32x32, sStar);
         spr(&oamSub, 2, 128, 24, SpriteSize_16x32, sLife[0]);

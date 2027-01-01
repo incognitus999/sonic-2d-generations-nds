@@ -444,7 +444,7 @@ int main(int argc, char **argv) {
             if (pct < 0) pct = 0;
             if (pct > 100) pct = 100;
             hud_tick(pct >= 100);
-            oamN = hud_draw(1, pl.rings, pl.gauge >> 8);
+            oamN = hud_draw(1, pl.rings, pl.gauge, pl.boost);
             hud_bottom(hudPage == 0, pct);
         }
         if (pl.boost || pl.grind == 3) {   // aura del boost (o de la subida por riel), detras de Sonic
