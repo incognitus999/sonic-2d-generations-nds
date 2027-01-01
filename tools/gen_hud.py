@@ -96,7 +96,7 @@ def index(im,p):
     o=Image.new('P',im.size)
     o.putdata([0 if c[3]<=110 else 1+min(range(len(p)),key=lambda k:sum((c[j]-p[k][j])**2 for j in range(3))) for c in im.getdata()]);return o
 out='#include "hud_data.h"\n';hdr='#pragma once\n'
-for name,group,n in(('main',{**sheets,'boost':[b.crop((x,0,x+64,32)) for b in boost for x in(0,64)]},255),('sub',sheets_sub,255)):
+for name,group,n in(('main',{**sheets,'boost':[b.crop((x,0,x+64,64)) for b in boost for x in(0,64)]},255),('sub',sheets_sub,255)):
     p=palette_of([i for v in group.values() for i in v],n)
     l=[0]+[rgb(c) for c in p];out+=arr(f'hud_{name}_pal',l,'unsigned short');hdr+=f'#define HUD_{name.upper()}_NCOL {len(l)}\nextern const unsigned short hud_{name}_pal[];\n'
     for k,v in group.items():
