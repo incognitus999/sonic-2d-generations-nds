@@ -159,10 +159,15 @@ int hud_draw(int n, int rings, int gauge, int boosting) {
     n = spr(&oamMain, n, -4, 18, SpriteSize_32x32, gTop[0]);          /* anillo */
     oamMain.oamMemory[n - 1].palette = 2;
     if (rings > 999) rings = 999;
-    /* alineado a la derecha, como en el HUD original */
-    if (rings >= 100) n = spr(&oamMain, n, 24, 26, SpriteSize_16x16, gRing[rings / 100]);
-    if (rings >= 10)  n = spr(&oamMain, n, 35, 26, SpriteSize_16x16, gRing[rings / 10 % 10]);
-    n = spr(&oamMain, n, 46, 26, SpriteSize_16x16, gRing[rings % 10]);
+    /* 1-2 cifras: la ultima queda en x=46. Con 3 cifras, la decena ocupa ese lugar
+       (donde va un numero solo) para que el contador quede centrado.
+       El 1 es mas angosto: tras el se avanza 8 px en vez de 10. */
+    int h = rings / 100, t = rings / 10 % 10, u = rings % 10;
+    int tx = rings >= 100 ? 46 : 46 - (t == 1 ? 8 : 10);
+    int ux = rings >= 100 ? 46 + (t == 1 ? 8 : 10) : 46;
+    if (h) n = spr(&oamMain, n, tx - (h == 1 ? 8 : 10), 26, SpriteSize_16x16, gRing[h]);
+    if (rings >= 10) n = spr(&oamMain, n, tx, 26, SpriteSize_16x16, gRing[t]);
+    n = spr(&oamMain, n, ux, 26, SpriteSize_16x16, gRing[u]);
     /* franja semitransparente: va despues en la OAM para quedar detras del anillo y los numeros */
     static const int shadeX[3] = { 3, 35, 58 };
     for (int i = 0; i < 3; i++) {
