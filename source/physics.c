@@ -499,6 +499,7 @@ static void updateRot(Player *p) {
             int dy = r - l;
             if (dy > 24) dy = 24;
             if (dy < -24) dy = -24;
+            if (dy >= -3 && dy <= 3) dy = 0;   /* zona muerta: los desniveles pequenos no inclinan (evita el tambaleo) */
             target = atan2_256(-dy, 16);
         }
     }

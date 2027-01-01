@@ -415,6 +415,7 @@ int main(int argc, char **argv) {
                 curFrame = f;
             }
             int scx = sx - camx, scy = sy - camy;
+            if (pl.ground && !pl.grind) scy += 2;   // en el suelo se dibuja 2 px mas abajo para que los pies apoyen
             int ox = pl.faceLeft ? (scx - g->bx0 - dw + 1) : (scx + g->bx0);
             int oy = scy + g->by0;
             bool hide = (ox <= -dw || ox >= 256 || oy <= -dh || oy >= 192) ||
