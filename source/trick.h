@@ -2,6 +2,7 @@
 #include <nds.h>
 #include "physics.h"
 
+u16 *trick_shared(int i);   /* 6 bloques de 64x32, libres fuera de las acrobacias */
 void trick_init(void);                       /* reserva memoria de sprites (tras oamInit) */
 void trick_load(int scale);                  /* cuadros de Sonic de ese zoom (requiere NitroFS) */
 void trick_palette(void);                    /* paleta 3: textos (llamar con el banco F en modo LCD) */

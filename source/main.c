@@ -12,6 +12,7 @@
 #include "level_config.h"
 #include "extras.h"
 #include "trick.h"
+#include "setpieces.h"
 
 extern const unsigned short bottom_bg_pal[240];
 extern const unsigned char bottom_bg_data[256 * 192];
@@ -372,6 +373,7 @@ int main(int argc, char **argv) {
     player_init(&pl);
     entities_init();
     extras_init();
+    setpieces_init();
     irqSet(IRQ_VBLANK, vblankWatch);
     irqEnable(IRQ_VBLANK);
 
@@ -397,7 +399,7 @@ int main(int argc, char **argv) {
             in = pr = 0;
             if (d & KEY_START) {
                 finished = 0;
-                player_init(&pl); entities_init(); extras_init(); hud_reset();
+                player_init(&pl); entities_init(); extras_init(); setpieces_init(); hud_reset();
                 camLook = 0; camSnap(0); hudPage = 0; drawPage();
                 activateSegment(segFor(NAT_START_X));
             }
@@ -411,6 +413,7 @@ int main(int argc, char **argv) {
         STAGE("entidades");
         entities_update(&pl);
         extras_update(&pl);
+        setpieces_update(&pl, (lastCamY + 192) * 4 / scales[scaleIdx].q);
         if (!finished && (pl.x >> 8) >= ent_checks[NUM_WAYPOINTS - 1][0] - 24) {
             finished = 1; sfx_play(SFX_RING); showResults(pl.rings);
         }
@@ -456,7 +459,11 @@ int main(int argc, char **argv) {
 
         camLook += ((pl.look * 56 * q / 4) - camLook) >> 3;   // mirar arriba/abajo con suavidad
         camFollow(pl.faceLeft, pl.ground && !pl.grind && pl.xs == 0);
-        int camx = sx - 128 + (camAhead >> 8), camy = sy - 96 + camLook;
+        static int chase = 0;                    // con el pez detras, la camara mira hacia atras
+        chase += ((setpieces_chase() ? 256 : 0) - chase) / 12;
+        int ahead = camAhead >> 8;
+        ahead += ((-70 * q / 4 - ahead) * chase) >> 8;
+        int camx = sx - 128 + ahead, camy = sy - 96 + camLook;
         if (camx > s->w - 256) camx = s->w - 256;
         if (camx < 0) camx = 0;
         if (camy > s->h - 192) camy = s->h - 192;
@@ -556,6 +563,7 @@ int main(int argc, char **argv) {
         exTick++;
         for (int i = 0; i < EX_COUNT; i++)
             if (!g_extras[i].gone) drawExtra(&g_extras[i], q, camx, camy);
+        oamN = setpieces_draw(oamN, q, camx, camy);   // al final: queda detras de Sonic y objetos
         oamClear(&oamMain, oamN, 128 - oamN);
 
         if (!finished && (g_tick & 3) == 0) {

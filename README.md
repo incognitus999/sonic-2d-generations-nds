@@ -25,6 +25,11 @@ Controles
 - Sonic se inclina siguiendo el suelo, las curvas y los rieles. Si se inclina al reves,
   cambiar ROT_SIGN a -1 en source/main.c
 
+Pez gigante y gruas (source/setpieces.c, assets/setpieces_data.c, tools/gen_setpieces.py)
+- Big Chopper en x = 25888 (salta delante), 28280 (persigue hasta 31848) y 32712 (ultimo salto). No dana.
+- Gruas en x = 16057 y 22737: al tocar el asa sube a Sonic y lo suelta con impulso.
+- Para probarlos, llegar caminando: si START salta mas alla del punto, el pez no aparece.
+
 Si Sonic cae al vacio o muere, reaparece en el ultimo punto de control o en suelo firme reciente.
 Si el juego se cuelga, la pantalla de abajo muestra "COLGADO en: ..." con el paso donde se detuvo.
 

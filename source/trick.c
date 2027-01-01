@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "trick.h"
+#include "setpieces.h"
 #include "segment.h"
 
 #define TRICK_FRAMES 26
@@ -31,6 +32,8 @@ void trick_init(void) {
         for (int h = 0; h < 2; h++) gWord[w][h] = oamAllocateGfx(&oamMain, SpriteSize_64x32, SpriteColorFormat_256Color);
     gDigit = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
 }
+
+u16 *trick_shared(int i) { return gWord[i / 2][i % 2]; }
 
 void trick_load(int scale) {
     char name[16];
@@ -72,7 +75,14 @@ static int word(int n, int w, int x, int y) {
 }
 
 int trick_draw(int n, const Player *p) {
-    if (!p->trick || !hudData) return n;
+    static int wasTrick = 0;
+    if (!p->trick || !hudData) { wasTrick = 0; return n; }
+    if (!wasTrick) {            /* el pez y las gruas usan esta memoria: se restauran los textos */
+        for (int w = 0; w < 3; w++)
+            for (int h = 0; h < 2; h++) dmaCopy(hudData + 512 + w * 4096 + h * 2048, gWord[w][h], 2048);
+        setpieces_invalidate();
+        wasTrick = 1;
+    }
     if (p->trickDone) return word(n, 1, 96, 34);            /* FINISH!!!! */
     if (p->trickN != curDigit) {
         curDigit = p->trickN;
