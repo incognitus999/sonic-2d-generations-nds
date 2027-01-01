@@ -153,6 +153,9 @@ void entities_update(Player *p) {
         int dir, ahead, fy, s, mx, my;
         if (!m->alive) continue;
         if (absi(px - (m->x8 >> 8)) > 450) continue;     /* lejos: no se simula (ni hay colision cargada) */
+        /* sin colision cargada no se simula: si no, el borde del tramo se lee como pared y flota */
+        mx = m->x8 >> 8;
+        if (!lvl_loaded(mx - 24) || !lvl_loaded(mx + 24)) continue;
         if (!m->snapped) {                               /* al activarse se pega al suelo */
             int sy = lvl_find_surf(m->x8 >> 8, (m->y8 >> 8) + MOTO_FOOT - 40, (m->y8 >> 8) + MOTO_FOOT + 40);
             if (sy >= 0) m->y8 = (sy - MOTO_FOOT) << 8;

@@ -52,6 +52,7 @@ void lvl_use_collision(const unsigned short *cs, const unsigned short *cr,
                        const unsigned short *ps, const unsigned short *py,
                        const unsigned short *rs, const unsigned short *rr, int x0, int nx);
 int lvl_rail(int nx, int ny);                  /* 1 si hay riel en ese pixel */
+int lvl_loaded(int nx);                        /* 1 si hay colision cargada en esa columna */
 int lvl_solid(int nx, int ny);                 /* colision en pixeles originales */
 int lvl_floor(int nx, int ny);                 /* terreno o borde superior de plataforma */
 int lvl_find_surf(int nx, int y0, int y1);     /* primer pixel solido de y0 a y1, o -1 */

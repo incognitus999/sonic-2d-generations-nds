@@ -67,6 +67,9 @@ int lvl_rail(int nx, int ny) {
     return 0;
 }
 
+/* 1 si la columna esta en el tramo cargado (fuera de el, lvl_solid responde "pared") */
+int lvl_loaded(int nx) { return nx - cs_x0 >= 0 && nx - cs_x0 < cs_nx; }
+
 int lvl_solid(int nx, int ny) {
     int x = nx, y = ny, c;
     if (x < 0 || x >= NAT_W) return 1;

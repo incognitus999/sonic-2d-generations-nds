@@ -50,6 +50,7 @@ static void bounce(Player *p) {           /* rebote al romper algo en el aire */
 static void crambeat(Extra *e, Player *p) {
     int px = p->x >> 8, py = p->y >> 8;
     int foot = ex_box[EX_CRAMBEAT][3];
+    if (!lvl_loaded(e->x - 32) || !lvl_loaded(e->x + 32)) return;   /* sin colision cargada */
     if (!e->snapped) {
         int sy = lvl_find_surf(e->x, e->y + foot - 40, e->y + foot + 40);
         if (sy >= 0) e->y = sy - foot;
