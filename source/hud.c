@@ -60,7 +60,7 @@ static void boostUpdate(int gauge, int boosting) {
     if (shown < 0) shown = ghost = gauge;
     if (gauge > shown + 512) shown += 512;       /* al recargar sube de forma fluida */
     else shown = gauge;
-    if (ghost <= shown) ghost = shown;
+    if (!boosting || ghost <= shown) ghost = shown;   /* amarillo solo mientras se gasta */
     else { ghost -= (ghost - shown) / 32 + 8; if (ghost < shown) ghost = shown; }   /* estela de lo gastado */
     int lim = limitFor(shown), glim = limitFor(ghost);
     int sig = boosting ? -1 : lim * 8192 + glim; /* sin cambios no se vuelve a copiar */
@@ -78,7 +78,7 @@ static void boostUpdate(int gauge, int boosting) {
                     int f = (x + y - (int)btick * 3) & 15;                    /* energia que fluye */
                     if (f < 2) c = cWhite; else if (f < 6) c = cLight;
                 }
-            } else if (lim - k < 64 && shown < 100 * 256) c = cGold;
+            }
         } else if (k < glim) c = (btick & 4) ? cWhite : cGold;
         else continue;
         boostBuf[o] = c;
@@ -116,7 +116,7 @@ void hud_init(void) {
     sMark = oamAllocateGfx(&oamSub, SpriteSize_32x32, SpriteColorFormat_256Color);
     sStar = subGfx(hud_star, SpriteSize_32x32, 1024);
     boostSetup();
-    bg = 3;                                           /* capa del fondo ilustrado */
+    bg = 7;   /* id de libnds para BG3 de la pantalla de ABAJO (3 seria el BG3 de arriba) */
 }
 static int spr(OamState *o, int n, int x, int y, SpriteSize sz, u16 *g) {
     oamSet(o, n, x, y, 0, o == &oamMain ? 1 : 0, sz, SpriteColorFormat_256Color, g, -1, false, false, false, false, false);
