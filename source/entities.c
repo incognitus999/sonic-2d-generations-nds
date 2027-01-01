@@ -7,6 +7,7 @@ SpringE g_springs[NUM_SPRINGS + 1];
 BadE    g_bads[NUM_BADS + 1];
 int g_tick = 0;
 static int boostCool = 0;
+static int dashCool[NUM_DASHERS + 1];   /* cada aro descansa 50 cuadros tras usarse, como en el original */
 static int checkHit[NUM_WAYPOINTS + 1];
 
 static int absi(int v) { return v < 0 ? -v : v; }
@@ -21,6 +22,7 @@ void entities_init(void) {
         m->xs = 141; m->alive = 1; m->mode = 0; m->timer = 0; m->snapped = 0;
     }
     for (int i = 0; i < NUM_WAYPOINTS; i++) checkHit[i] = 0;
+    for (int i = 0; i < NUM_DASHERS; i++) dashCool[i] = 0;
     for (int i = 0; i < NUM_SPRINGS; i++) {
         g_springs[i].x = ent_springs[i][0]; g_springs[i].y = ent_springs[i][1]; g_springs[i].timer = 0; g_springs[i].strength = ent_springs[i][2];
     }
@@ -105,15 +107,22 @@ void entities_update(Player *p) {
     /* aros de impulso: lanzan a Sonic en la direccion del aro */
     for (int i = 0; i < NUM_DASHERS; i++) {
         int ax = ent_dashers[i][0], ay = ent_dashers[i][1], ang = ent_dashers[i][2];
-        if (absi(px - ax) < 26 && absi(py - ay) < 28 && p->dashT <= 0 && !p->hurt) {
+        if (dashCool[i] > 0) { dashCool[i]--; continue; }
+        /* px,py siguen siendo la posicion de este cuadro: como maximo un aro por cuadro */
+        if (absi(px - ax) < 26 && absi(py - ay) < 28 && !p->hurt) {
+            dashCool[i] = 50;
+            p->x = ax << 8; p->y = ay << 8;          /* sale desde el centro del aro */
+            p->airUsed = 0;
             int a = ((ang % 360) + 360) % 360, idx = (a * 256 / 360) & 255;
             int c = sin_tab[(idx + 64) & 255], s = sin_tab[idx];      /* cos y sin con 256 = 1.0 */
             p->dvx = (c * 10 * 256) >> 8; p->dvy = -((s * 10 * 256) >> 8);   /* velocidad 10, como en el juego */
             p->dashT = 24; p->grind = 0; p->airAct = 3; p->ground = 0; p->boost = 0; p->stomp = 0; p->jumped = 1; p->light = 0;
             p->xs = p->dvx; p->ys = p->dvy;
             sfx_play(SFX_BOOST);
+            px = py = -100000;                       /* ningun otro aro en este cuadro */
         }
     }
+    px = p->x >> 8; py = p->y >> 8;
     if (p->dashT > 0 && p->airAct != 3) p->dashT = 0;
 
     /* puas: danan a Sonic salvo durante el light speed dash */
