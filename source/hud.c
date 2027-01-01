@@ -19,6 +19,7 @@ static void put(u16 *dst, const u8 *src, int n) { dmaCopy(src, dst, n); }
 static u8 boostBuf[BOOST_BYTES] __attribute__((aligned(32)));
 static u16 bPos[4096], bKey[4096];          /* pixeles que forman el relleno */
 static int bN, kMin, kMax;
+extern const unsigned char bottom_bg_data[256 * 192];
 static int shown = -1, ghost, lastSig = -1;
 static u8 cWhite, cGold, cLight;
 static unsigned btick;
@@ -60,10 +61,11 @@ static void boostUpdate(int gauge, int boosting) {
     if (shown < 0) shown = ghost = gauge;
     if (gauge > shown + 512) shown += 512;       /* al recargar sube de forma fluida */
     else shown = gauge;
-    if (!boosting || ghost <= shown) ghost = shown;   /* amarillo solo mientras se gasta */
-    else { ghost -= (ghost - shown) / 32 + 8; if (ghost < shown) ghost = shown; }   /* estela de lo gastado */
+    if (ghost <= shown) ghost = shown;
+    else {                                   /* al soltar, el amarillo termina de vaciarse */
+        ghost -= (ghost - shown) / 32 + 8; if (ghost < shown) ghost = shown; }
     int lim = limitFor(shown), glim = limitFor(ghost);
-    int sig = boosting ? -1 : lim * 8192 + glim; /* sin cambios no se vuelve a copiar */
+    int sig = boosting || ghost > shown ? -1 : lim * 8192 + glim; /* sin cambios no se vuelve a copiar */
     if (sig >= 0 && sig == lastSig) return;
     lastSig = sig;
     memcpy(boostBuf, hud_boost, BOOST_BYTES);
@@ -141,13 +143,20 @@ int hud_draw(int n, int rings, int gauge, int boosting) {
 /* barra START-GOAL: celeste (color 1) hasta el marcador, blanco (color 2) despues */
 static void bar(int mx) {
     u16 *v = bgGetGfxPtr(bg);
-    for (int y = 71; y < 76; y++)
-        for (int x = 56; x < 204; x += 2) v[(y * 256 + x) >> 1] = (x < mx) ? 0x0101 : 0x0202;
+    /* de START (x=53) a GOAL (x=198), sin pisar sus bordes; filas 70 y 76 = borde amarillo */
+    for (int y = 70; y <= 76; y++)
+        for (int x = 53; x <= 198; x++) {
+            u8 c;
+            if (y == 70 || y == 76) { if (x > 55) continue; c = bottom_bg_data[y * 256 + 100]; }
+            else c = x < mx ? 1 : 2;
+            u16 *d = &v[(y * 256 + x) >> 1];
+            *d = (x & 1) ? (*d & 0x00FF) | (c << 8) : (*d & 0xFF00) | c;
+        }
 }
 void hud_bottom(int show, int pct) {
     oamClear(&oamSub, 0, 16);
     if (show) {
-        int mx = 66 + pct * 128 / 100;
+        int mx = 66 + pct * 120 / 100;          /* en la meta el icono queda justo antes de GOAL */
         if (mx != lastX) { bar(mx); lastX = mx; }
         int f = (++runT >> 2) & 7;                   /* corre siempre: un cuadro cada 4 */
         if (f != anim) { anim = f; dmaCopy(hud_mark + anim * 1024, sMark, 1024); }
