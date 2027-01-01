@@ -2,7 +2,7 @@
 #include <string.h>
 #include "hud.h"
 #include "hud_data.h"
-static u16 *gTop[2], *gTime[13], *gRing[10], *gBoost[2];
+static u16 *gTop[2], *gTime[22], *gRing[10], *gBoost[2], *gShade[2];
 static u16 *sLife[10], *sMark, *sStar;
 static unsigned frames;
 static int lives = 5, lastX = -1, anim = -1, bg;
@@ -93,10 +93,26 @@ void hud_palette(const unsigned short *sprPal) {
     vramSetBankF(VRAM_F_LCD);
     dmaCopy(sprPal, (u16 *)0x06890000, 512);
     dmaCopy(hud_main_pal, (u16 *)0x06890000 + 256, HUD_MAIN_NCOL * 2);
+    dmaCopy(hud_hd_pal, (u16 *)0x06890000 + 512, HUD_HD_NCOL * 2);   /* paleta 2: reloj, anillo y tiempo */
     vramSetBankF(VRAM_F_SPRITE_EXT_PALETTE);
-    for (int i = 0; i < 2; i++) put(gTop[i], hud_top + i * 256, 256);
-    for (int i = 0; i < 13; i++) put(gTime[i], hud_time + i * 256, 256);
-    for (int i = 0; i < 10; i++) put(gRing[i], hud_ring + i * 128, 128);
+    for (int i = 0; i < 2; i++) put(gTop[i], hud_top + i * 1024, 1024);
+    for (int i = 0; i < 22; i++) put(gTime[i], hud_time + i * 512, 512);
+    for (int i = 0; i < 10; i++) put(gRing[i], hud_ring + i * 256, 256);
+    {   /* franja oscura: 18 px de alto; la primera pieza es redonda a la izquierda, como el anillo */
+        static u8 shade[1024] __attribute__((aligned(32)));
+        u8 black = nearest(0, 0, 0);
+        for (int cap = 0; cap < 2; cap++) {
+            memset(shade, 0, sizeof shade);
+            for (int y = 0; y < 18; y++)
+                for (int x = 0; x < 32; x++) {
+                    int dx = 2 * x - 17, dy = 2 * y - 17;          /* circulo de radio 9 */
+                    if (cap && x < 9 && dx * dx + dy * dy > 18 * 18) continue;
+                    shade[((y >> 3) * 4 + (x >> 3)) * 64 + (y & 7) * 8 + (x & 7)] = black;
+                }
+            DC_FlushRange(shade, sizeof shade);
+            put(gShade[cap], shade, sizeof shade);
+        }
+    }
     lastSig = -1;
 }
 static u16 *subGfx(const u8 *src, SpriteSize sz, int bytes) {
@@ -106,9 +122,10 @@ static u16 *subGfx(const u8 *src, SpriteSize sz, int bytes) {
 }
 void hud_init(void) {
     vramSetBankG(VRAM_G_MAIN_SPRITE_0x06410000);      /* 16 KB extra de sprites arriba */
-    for (int i = 0; i < 2; i++) gTop[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
-    for (int i = 0; i < 13; i++) gTime[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
-    for (int i = 0; i < 10; i++) gRing[i] = oamAllocateGfx(&oamMain, SpriteSize_8x16, SpriteColorFormat_256Color);
+    for (int i = 0; i < 2; i++) gTop[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
+    for (int i = 0; i < 22; i++) gTime[i] = oamAllocateGfx(&oamMain, SpriteSize_16x32, SpriteColorFormat_256Color);
+    for (int i = 0; i < 10; i++) gRing[i] = oamAllocateGfx(&oamMain, SpriteSize_16x16, SpriteColorFormat_256Color);
+    for (int i = 0; i < 2; i++) gShade[i] = oamAllocateGfx(&oamMain, SpriteSize_32x32, SpriteColorFormat_256Color);
     for (int i = 0; i < 2; i++) gBoost[i] = oamAllocateGfx(&oamMain, SpriteSize_64x64, SpriteColorFormat_256Color);
 
     vramSetBankI(VRAM_I_SUB_SPRITE);
@@ -125,17 +142,34 @@ static int spr(OamState *o, int n, int x, int y, SpriteSize sz, u16 *g) {
     return n + 1;
 }
 int hud_draw(int n, int rings, int gauge, int boosting) {
+    for (int i = 0; i < 128; i++) oamMain.oamMemory[i].blendMode = OBJMODE_NORMAL;
+    REG_BLDCNT = BLEND_DST_BG0 | BLEND_DST_BG1 | BLEND_DST_BG2 | BLEND_DST_BG3 | BLEND_DST_BACKDROP;
+    REG_BLDALPHA = 7 | (9 << 8);                  /* 7/16 negro + 9/16 fondo */
     unsigned cs = (unsigned)((u64)frames * 100 / 60);
     int m = (cs / 6000) % 10, s = (cs / 100) % 60, c = cs % 100;
-    int txt[7] = { m, 10, s / 10, s % 10, 11, c / 10, c % 10 };
-    n = spr(&oamMain, n, 3, 3, SpriteSize_16x16, gTop[0]);
-    for (int i = 0; i < 7; i++) n = spr(&oamMain, n, 21 + i * 10 - 3, 3, SpriteSize_16x16, gTime[txt[i]]);
-    n = spr(&oamMain, n, 3, 21, SpriteSize_16x16, gTop[1]);
+    /* minutos : segundos en grande, centesimas en chico, como en el original */
+    int txt[7] = { m, 10, s / 10, s % 10, 11, 12 + c / 10, 12 + c % 10 };
+    n = spr(&oamMain, n, -4, -1, SpriteSize_32x32, gTop[1]);          /* reloj */
+    oamMain.oamMemory[n - 1].palette = 2;
+    for (int i = 0, tx = 23; i < 7; i++) {
+        n = spr(&oamMain, n, tx, 2, SpriteSize_16x32, gTime[txt[i]]);
+        oamMain.oamMemory[n - 1].palette = 2;
+        tx += hud_time_w[txt[i]];
+    }
+    n = spr(&oamMain, n, -4, 18, SpriteSize_32x32, gTop[0]);          /* anillo */
+    oamMain.oamMemory[n - 1].palette = 2;
     if (rings > 999) rings = 999;
-    int x = 22;
-    if (rings >= 100) { n = spr(&oamMain, n, x, 21, SpriteSize_8x16, gRing[rings / 100]); x += 8; }
-    if (rings >= 10)  { n = spr(&oamMain, n, x, 21, SpriteSize_8x16, gRing[rings / 10 % 10]); x += 8; }
-    n = spr(&oamMain, n, x, 21, SpriteSize_8x16, gRing[rings % 10]);
+    /* alineado a la derecha, como en el HUD original */
+    if (rings >= 100) n = spr(&oamMain, n, 24, 26, SpriteSize_16x16, gRing[rings / 100]);
+    if (rings >= 10)  n = spr(&oamMain, n, 35, 26, SpriteSize_16x16, gRing[rings / 10 % 10]);
+    n = spr(&oamMain, n, 46, 26, SpriteSize_16x16, gRing[rings % 10]);
+    /* franja semitransparente: va despues en la OAM para quedar detras del anillo y los numeros */
+    static const int shadeX[3] = { 3, 35, 58 };
+    for (int i = 0; i < 3; i++) {
+        int s = n;
+        n = spr(&oamMain, n, shadeX[i], 25, SpriteSize_32x32, gShade[i == 0]);
+        oamMain.oamMemory[s].blendMode = OBJMODE_BLENDED;
+    }
     boostUpdate(gauge, boosting);
     for (int h = 0; h < 2; h++) n = spr(&oamMain, n, 4 + h * 64, 128, SpriteSize_64x64, gBoost[h]);
     return n;

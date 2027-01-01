@@ -54,7 +54,9 @@ for dots in((4,9),(11,)):
     tm.append(c)
 sheets['top']=[watch,ring]
 sheets['time']=tm
-sheets['ring']=[fit(g,8,11,8,16) for g in runs(T(8))]
+sys.path.insert(0,'tools')
+from ring_digits import ring_digits
+sheets['ring']=ring_digits()
 # barra de boost a partir de la hoja grande (coordenadas de la imagen de 1024x1024)
 H=Image.open(U+'1798740415884_image.png').convert('RGBA')
 CH=[(145,153),(190,134),(400,132),(470,117),(560,87),(640,68),(788,63),(724,154)]
@@ -111,3 +113,4 @@ at(ring,4,21);at(sheets['ring'][4],22,21);at(sheets['ring'][4],30,21);at(boost[7
 at(sheets_sub['star'][0],84,196+59);at(mk[0],84,196+57)
 at(sheets_sub['life'][0],128,196+24);at(sheets_sub['life'][5],144,196+24)
 V=V.point(lambda v:(v>>3)*255//31);V.resize((768,1164),0).save('/home/claude/w/preview.png')
+exec(open('tools/hud_hd.py').read(),{'__file__':'tools/hud_hd.py'})
