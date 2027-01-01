@@ -45,7 +45,7 @@ void hurtPlayer(Player *p, int fromX) {
     if (p->rings > 0) {
         p->rings = 0; p->hurt = 40; p->invinc = 120; sfx_play(SFX_HURT);
         p->ys = -4 * 256; p->xs = (px < fromX ? -2 : 2) * 256; p->ground = 0;
-        p->airAct = 0; p->boost = 0; p->stomp = 0; p->light = 0; p->grind = 0;
+        p->airAct = 0; p->boost = 0; p->stomp = 0; p->light = 0; p->grind = 0; p->trick = 0;
     } else p->dead = 1;
 }
 
@@ -87,7 +87,7 @@ void entities_update(Player *p) {
         if (absi(px - s->x) < 20 && p->ys >= 0 &&
             py + NAT_FOOT >= s->y - 16 && py + NAT_FOOT <= s->y + 12) {
             p->ys = -s->strength * 256; p->ground = 0; p->grind = 0; sfx_play(SFX_SPRING); p->jumped = 0; p->airAct = 0; p->airUsed = 0;
-            p->stomp = 0; s->timer = 20;
+            p->stomp = 0; s->timer = 20; p->trick = 0;
         }
     }
 
@@ -99,7 +99,7 @@ void entities_update(Player *p) {
             if (dir == 0) { p->xs = st * 256; p->faceLeft = 0; }
             else if (dir == 1) { p->xs = -st * 256; p->faceLeft = 1; }
             else { p->ys = st * 256; p->ground = 0; }
-            p->rolling = 0; p->boost = 0; p->airAct = 0; p->stomp = 0; p->airUsed = 0; p->grind = 0;
+            p->rolling = 0; p->boost = 0; p->airAct = 0; p->stomp = 0; p->airUsed = 0; p->grind = 0; p->trick = 0;
             sfx_play(SFX_SPRING); boostCool = 20;
         }
     }
@@ -116,7 +116,7 @@ void entities_update(Player *p) {
             int a = ((ang % 360) + 360) % 360, idx = (a * 256 / 360) & 255;
             int c = sin_tab[(idx + 64) & 255], s = sin_tab[idx];      /* cos y sin con 256 = 1.0 */
             p->dvx = (c * 10 * 256) >> 8; p->dvy = -((s * 10 * 256) >> 8);   /* velocidad 10, como en el juego */
-            p->dashT = 24; p->grind = 0; p->airAct = 3; p->ground = 0; p->boost = 0; p->stomp = 0; p->jumped = 1; p->light = 0;
+            p->dashT = 24; p->grind = 0; p->airAct = 3; p->ground = 0; p->boost = 0; p->stomp = 0; p->jumped = 1; p->light = 0; p->trick = 0;
             p->xs = p->dvx; p->ys = p->dvy;
             sfx_play(SFX_BOOST);
             px = py = -100000;                       /* ningun otro aro en este cuadro */

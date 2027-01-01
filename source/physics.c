@@ -4,6 +4,7 @@
 #include "entities.h"
 #include "extras.h"
 #include "level_config.h"
+#include "sfx.h"
 
 #define ACC       17     /* 0.066875 */
 #define AIRACC    34
@@ -29,6 +30,15 @@
 #define HOMINGRANGE 220
 #define AIRDASHSPD 2304  /* 9.0 */
 #define STOMPSPD  2560   /* 10.0 */
+
+/* rampa de acrobacias (valores del .gmk) */
+#define TRICKSPD   2048   /* 8.0 horizontal */
+#define TRICKMAX   2816   /* 11.0 */
+#define TRICKVY    1280   /* 5.0 hacia arriba */
+#define TRICKLIFT  36     /* flota mas que en el original (era 30) para que siempre llegue */
+#define TRICKSTEP  64     /* +0.25 de velocidad por acrobacia */
+#define TRICKLIMIT 30
+#define TRICKPAUSE 9      /* cuadros entre acrobacias */
 
 #define WR        9      /* medio ancho */
 #define SENS      5      /* sensores de pies a +-5 */
@@ -104,7 +114,31 @@ static int steepAngle(int gx, int gy, int dir);
 static int railSteep(int x, int top, int dir);
 static int steepStart(Player *p, int x, int top, int dir);
 
+void player_start_trick(Player *p) {
+    p->trick = 1; p->trickN = p->trickWait = p->trickDone = p->trickBonus = 0; p->trickPose = -1;
+    p->xs = TRICKSPD; p->ys = -TRICKVY; p->faceLeft = 0; p->jumped = 0;
+}
+
+static void trickInput(Player *p, unsigned pressed) {
+    if (p->trickWait > 0) p->trickWait--;
+    if ((pressed & IN_FINISH) && !p->trickDone) {                  /* remate: un empujon extra */
+        p->trickDone = 1; p->trickPose = 0; p->anim = -1;
+        p->trickBonus += 256;
+        p->ys -= 256; if (p->ys < -TRICKVY) p->ys = -TRICKVY;
+        p->gauge += p->trickN * 4 * 256;                           /* premio: boost segun el combo */
+        if (p->gauge > 100 * 256) p->gauge = 100 * 256;
+        sfx_play(SFX_TRICKEND);
+    } else if ((pressed & IN_TRICK) && !p->trickDone && !p->trickWait && p->trickN < TRICKLIMIT) {
+        int pose = 1 + (p->trickN + (p->y >> 10)) % 3;             /* nunca dos veces seguidas la misma */
+        if (pose == p->trickPose) pose = 1 + pose % 3;
+        p->trickPose = pose; p->anim = -1;
+        p->trickN++; p->trickBonus += TRICKSTEP; p->trickWait = TRICKPAUSE;
+        sfx_play((p->trickN & 1) ? SFX_TRICK1 : SFX_TRICK2);
+    }
+}
+
 void player_init(Player *p) {
+    p->trick = p->trickN = p->trickWait = p->trickDone = p->trickPose = p->trickBonus = 0;
     p->ldone = p->lfree = p->lpend = 0;
     p->x = NAT_START_X << 8;
     p->y = (NAT_START_Y - 90) << 8;
@@ -173,20 +207,27 @@ static int slopeAt(const Player *p) {
 }
 
 typedef struct { short start, len, loop; } AnimDef;
-enum { A_IDLE, A_WALK, A_RUN, A_FAST, A_JUMP, A_FALL, A_SKID, A_SLIDE, A_CROUCH, A_LOOKUP, A_HURT, A_STOMPF, A_STOMPEND, A_LIGHT };
-static const AnimDef animDefs[14] = {
+enum { A_IDLE, A_WALK, A_RUN, A_FAST, A_JUMP, A_FALL, A_SKID, A_SLIDE, A_CROUCH, A_LOOKUP, A_HURT, A_STOMPF, A_STOMPEND, A_LIGHT,
+       A_TRICK, A_TRICK1, A_TRICK2, A_TRICK3 };
+static const AnimDef animDefs[18] = {
     { ANIM_IDLE_START, ANIM_IDLE_LEN, 0 },   { ANIM_WALK_START, ANIM_WALK_LEN, 0 },
     { ANIM_RUN_START, ANIM_RUN_LEN, 0 },     { ANIM_FAST_START, ANIM_FAST_LEN, 0 },
     { ANIM_JUMP_START, ANIM_JUMP_LEN, 0 },   { ANIM_FALL_START, ANIM_FALL_LEN, 0 },
     { ANIM_SKID_START, ANIM_SKID_LEN, 0 },   { ANIM_SLIDE_START, ANIM_SLIDE_LEN, 2 },
     { ANIM_CROUCH_START, ANIM_CROUCH_LEN, 3 }, { ANIM_LOOKUP_START, ANIM_LOOKUP_LEN, 2 },
     { ANIM_HURT_START, ANIM_HURT_LEN, 2 },   { ANIM_STOMPF_START, ANIM_STOMPF_LEN, 0 },
-    { ANIM_STOMPEND_START, ANIM_STOMPEND_LEN, 2 }, { ANIM_LIGHT_START, ANIM_LIGHT_LEN, 0 }
+    { ANIM_STOMPEND_START, ANIM_STOMPEND_LEN, 2 }, { ANIM_LIGHT_START, ANIM_LIGHT_LEN, 0 },
+    /* acrobacias: cuadros 0..25 de trick*.bin, se quedan en la ultima pose */
+    { SPR_NFRAMES, 8, 7 }, { SPR_NFRAMES + 8, 11, 10 }, { SPR_NFRAMES + 19, 2, 1 }, { SPR_NFRAMES + 21, 5, 4 }
 };
 
 static void animate(Player *p, int dir) {
     int a, sp = absi(p->xs), spd;
-    if (p->grind == 1) { spd = 51; a = A_SLIDE; }
+    if (p->trick && p->trickPose >= 0) {
+        static const int sp3[4] = { 46, 115, 102, 115 };
+        a = A_TRICK + p->trickPose; spd = sp3[p->trickPose];
+    }
+    else if (p->grind == 1) { spd = 51; a = A_SLIDE; }
     else if (p->grind == 2) { spd = 115; a = A_FAST; }
     else if (p->light) { spd = 51; a = A_LIGHT; }
     else if (p->hurt) { spd = 38; a = A_HURT; }
@@ -703,12 +744,17 @@ static void updateInner(Player *p, unsigned held, unsigned pressed) {
     if (p->invinc > 0) p->invinc--;
     if (p->grindCool > 0) p->grindCool--;
     if (p->hurt > 0) {
+        p->trick = 0;
         p->hurt--;
         held &= ~(IN_BOOST | IN_JUMP | IN_DOWN | IN_UP | IN_LIGHT | IN_LEFT | IN_RIGHT);
         pressed = 0;
         p->boost = 0; p->airAct = 0; p->stomp = 0; p->light = 0;
         if (p->grind != 2) { p->grind = 0; p->grindCool = 20; }
         else if (p->grind) gRelease(p, 0);
+    }
+    if (p->trick) {                       /* en el aire solo cuentan las acrobacias */
+        trickInput(p, pressed);
+        held = pressed = 0;
     }
     p->look = 0;
     dir = ((held & IN_RIGHT) ? 1 : 0) - ((held & IN_LEFT) ? 1 : 0);
@@ -852,6 +898,11 @@ static void updateInner(Player *p, unsigned held, unsigned pressed) {
         } else if (p->airAct == 2) {
             p->ys = 0;
             if (--p->airTimer <= 0) p->airAct = 0;
+        } else if (p->trick) {
+            p->xs = TRICKSPD + p->trickBonus;
+            if (p->xs > TRICKMAX) p->xs = TRICKMAX;
+            p->ys += GRAV - TRICKLIFT;
+            if (p->ys > MAXFALL) p->ys = MAXFALL;
         } else {
             if (p->boost) {
                 int acc = absi(p->xs) < 8 * 256 ? 96 : 18;
@@ -937,6 +988,8 @@ static void updateInner(Player *p, unsigned held, unsigned pressed) {
             }
         }
     }
+
+    if (p->trick && (p->ground || p->grind)) p->trick = 0;   /* aterrizo: controles normales */
 
     /* caer al vacio */
     if ((p->y >> 8) > NAT_H + 120) p->dead = 1;

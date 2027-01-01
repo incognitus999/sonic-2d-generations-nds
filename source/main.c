@@ -11,6 +11,7 @@
 #include "entities.h"
 #include "level_config.h"
 #include "extras.h"
+#include "trick.h"
 
 extern const unsigned short bottom_bg_pal[240];
 extern const unsigned char bottom_bg_data[256 * 192];
@@ -19,7 +20,7 @@ extern void music_start(void);
 
 static u16 *mapPtr[3];
 static int bgId[3];
-static u16 *gfxSonic, *gfxRing[8], *gfxMoto[6], *gfxSpring[2], *gfxAura[4], *gfxChopper[2], *gfxBuzzer[2], *gfxSpinner[4];
+static u16 *gfxSonic, *gfxRing[8], *gfxMoto[1], *gfxSpring[2], *gfxAura[1], *gfxChopper[2], *gfxBuzzer[2], *gfxSpinner[4];
 static int scaleIdx = 0;
 static int curFrame = -1;
 static int prevTx = -9999, prevTy = -9999;
@@ -66,7 +67,7 @@ static void camFollow(int faceLeft, int still) {
     camAhead += step;
 }
 
-// ---- pantalla inferior: pagina 0 = progreso del nivel, pagina 1 = controles e informacion (se cambia con L) ----
+// ---- pantalla inferior: pagina 0 = progreso del nivel, pagina 1 = controles e informacion (resultados) ----
 static int hudPage = 0;
 static u16 consolePalSaved[16];
 #define HUD_TEXT_COLOR RGB15(1, 2, 9)      // texto oscuro sobre el fondo claro de la pagina 0
@@ -179,11 +180,12 @@ static void applyScale(int k) {
     const ScaleInfo *s = &scales[k];
     dmaCopy(s->pal, BG_PALETTE, 512);
     dmaCopy(s->sprPal, SPRITE_PALETTE, 512);
+    trick_load(k);
     hud_palette(s->sprPal);
     loadGroup(gfxRing, 8, &s->g[G_RING]);
-    loadGroup(gfxMoto, 6, &s->g[G_MOTO]);
+    loadGroup(gfxMoto, 1, &s->g[G_MOTO]);
     loadGroup(gfxSpring, 2, &s->g[G_SPRING]);
-    loadGroup(gfxAura, 4, &s->g[G_AURA]);
+    loadGroup(gfxAura, 1, &s->g[G_AURA]);
     loadGroup(gfxChopper, 2, &s->g[G_CHOPPER]);
     loadGroup(gfxBuzzer, 2, &s->g[G_BUZZER]);
     loadGroup(gfxSpinner, 4, &s->g[G_SPINNER]);
@@ -206,8 +208,7 @@ static void drawPage(void) {
     iprintf("\x1b[2J");
     if (hudPage == 1) {
         iprintf("Sonic Generations 2D (DS)\nActo 2 - Green Hill (Modern)\n\n");
-        iprintf("Cruz: mover  A: saltar\nB (mantener): boost\nA en el aire: homing/impulso\nAbajo en el aire: stomp\nAbajo corriendo: deslizar\nArriba/Abajo quieto: mirar\nR: light speed dash\nSELECT: zoom  START: saltar\n");
-        iprintf("\x1b[22;2HL: volver al progreso");
+        iprintf("Cruz: mover  A: saltar\nB (mantener): boost\nA en el aire: homing/impulso\nAbajo en el aire: stomp\nAbajo corriendo: deslizar\nArriba/Abajo quieto: mirar\nRampa: flechas/ABXY, remate L+R\nSELECT: zoom  START: saltar\n");
     }
 }
 
@@ -302,7 +303,7 @@ static void warpAhead(Player *pl) {
     }
     if (tx < 0) return;
     pl->x = tx << 8; pl->y = ty << 8;
-    pl->xs = pl->ys = 0; pl->ground = 0; pl->light = pl->boost = pl->grind = pl->ldone = pl->lpend = 0; pl->airAct = 0; pl->stomp = 0;
+    pl->xs = pl->ys = 0; pl->ground = 0; pl->light = pl->boost = pl->grind = pl->ldone = pl->lpend = 0; pl->airAct = 0; pl->stomp = 0; pl->trick = 0;
     pl->invinc = 60;
     pl->safeX[0] = pl->safeX[1] = tx; pl->safeY[0] = pl->safeY[1] = ty;
     activateSegment(segFor(tx));
@@ -337,14 +338,15 @@ int main(int argc, char **argv) {
 #define ALLOC(gi) oamAllocateGfx(&oamMain, szEnum(scales[0].g[gi].dw, scales[0].g[gi].dh), SpriteColorFormat_256Color)
     gfxSonic = ALLOC(G_SONIC);
     for (int i = 0; i < 8; i++) gfxRing[i] = ALLOC(G_RING);
-    for (int i = 0; i < 6; i++) gfxMoto[i] = ALLOC(G_MOTO);
+    gfxMoto[0] = ALLOC(G_MOTO);
     for (int i = 0; i < 2; i++) gfxSpring[i] = ALLOC(G_SPRING);
-    for (int i = 0; i < 4; i++) gfxAura[i] = ALLOC(G_AURA);
+    gfxAura[0] = ALLOC(G_AURA);
     for (int i = 0; i < 2; i++) gfxChopper[i] = ALLOC(G_CHOPPER);
     for (int i = 0; i < 2; i++) gfxBuzzer[i] = ALLOC(G_BUZZER);
     for (int i = 0; i < 4; i++) gfxSpinner[i] = ALLOC(G_SPINNER);
 
     hud_init();
+    trick_init();
     for (int i = 0; i < EX_SLOTS; i++) exGfxMem[i] = oamAllocateGfx(&oamMain, SpriteSize_64x32, SpriteColorFormat_256Color);
     exInvalidate();
     STEP("4 sprites");
@@ -387,7 +389,10 @@ int main(int argc, char **argv) {
         if (d & (KEY_A | KEY_X)) pr |= IN_JUMP;
         if (d & (KEY_B | KEY_Y)) pr |= IN_BOOST;
         if (d & KEY_DOWN) pr |= IN_DOWN;
-        if (d & KEY_R) pr |= IN_LIGHT;
+        if (pl.trick) {              // flechas y A B X Y: acrobacias; L + R a la vez: remate
+            if (d & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_A | KEY_B | KEY_X | KEY_Y)) pr |= IN_TRICK;
+            if ((h & KEY_L) && (h & KEY_R) && (d & (KEY_L | KEY_R))) pr |= IN_FINISH;
+        }
         if (finished) {                                  // en la meta Sonic frena solo
             in = pr = 0;
             if (d & KEY_START) {
@@ -398,7 +403,6 @@ int main(int argc, char **argv) {
             }
             d = 0;
         }
-        if (d & KEY_L) { hudPage ^= 1; drawPage(); }
         if (d & KEY_SELECT) { scaleIdx = (scaleIdx + 1) % NUM_SCALES; applyScale(scaleIdx); activateSegment(curSeg); }
         if (d & KEY_START) warpAhead(&pl);
 
@@ -471,22 +475,28 @@ int main(int argc, char **argv) {
         {
             const SprGroup *g = &s->g[G_SONIC];
             int f = player_frame(&pl);
-            int dw = g->dw, dh = g->dh;
-            if (f != curFrame) {
+            int dw = g->dw, dh = g->dh, bx0 = g->bx0, by0 = g->by0;
+            if (f >= SPR_NFRAMES) {                  // acrobacia: otro tamano y origen
+                int size;
+                trick_frame(gfxSonic, f - SPR_NFRAMES, &size, &bx0, &by0);
+                dw = dh = size;
+                curFrame = -1;
+            } else if (f != curFrame) {
+                if (curFrame < 0) dmaFillWords(0, gfxSonic, scales[scaleIdx].g[G_SONIC].dw * scales[scaleIdx].g[G_SONIC].dh);
                 loadFrame(gfxSonic, g, f);
                 curFrame = f;
             }
             int scx = sx - camx, scy = sy - camy;
             if (pl.ground && !pl.grind) scy += 2;   // en el suelo se dibuja 2 px mas abajo para que los pies apoyen
-            int ox = pl.faceLeft ? (scx - g->bx0 - dw + 1) : (scx + g->bx0);
-            int oy = scy + g->by0;
+            int ox = pl.faceLeft ? (scx - bx0 - dw + 1) : (scx + bx0);
+            int oy = scy + by0;
             bool hide = (ox <= -dw || ox >= 256 || oy <= -dh || oy >= 192) ||
                         (pl.invinc > 0 && (g_tick & 2));
-            int rot = pl.rot & 255;
+            int rot = pl.trick ? 0 : pl.rot & 255;
             if (!hide && rot >= 3 && rot <= 253) {
                 // Sonic inclinado: sprite con matriz afin, girado alrededor de su origen
                 int c = sin_tab[(rot + 64) & 255], sn = sin_tab[rot] * ROT_SIGN;
-                int vx = -g->bx0 - dw / 2, vy = -g->by0 - dh / 2;          // origen respecto al centro del sprite
+                int vx = -bx0 - dw / 2, vy = -by0 - dh / 2;                // origen respecto al centro del sprite
                 int cx, cy;
                 if (pl.faceLeft) vx = -vx;
                 cx = scx - ((c * vx + sn * vy) >> 8);                      // centro del sprite en pantalla
@@ -508,11 +518,12 @@ int main(int argc, char **argv) {
             if (pct > 100) pct = 100;
             hud_tick(finished);
             oamN = hud_draw(1, pl.rings, pl.gauge, pl.boost);
+            oamN = trick_draw(oamN, &pl);
             hud_bottom(hudPage == 0, pct);
         }
         if (pl.boost || pl.grind == 3) {   // aura del boost (o de la subida por riel), detras de Sonic
             const SprGroup *g = &s->g[G_AURA];
-            u16 *gfx = gfxAura[(g_tick >> 1) & 3];
+            u16 *gfx = gfxAura[0];
             int rot = pl.rot & 255;
             if (rot >= 3 && rot <= 253) {  // inclinada igual que Sonic (misma matriz afin 0)
                 int scx = sx - camx, scy = sy - camy;
@@ -534,7 +545,7 @@ int main(int argc, char **argv) {
             drawSprite(&s->g[G_SPRING], gfxSpring[g_springs[i].timer > 0 ? 1 : 0], g_springs[i].x, g_springs[i].y, q, camx, camy, 0);
         for (int i = 0; i < NUM_MOTOS; i++)
             if (g_motos[i].alive)
-                drawSprite(&s->g[G_MOTO], gfxMoto[(g_tick / 3) % 6], g_motos[i].x8 >> 8, g_motos[i].y8 >> 8, q, camx, camy, g_motos[i].xs < 0);
+                drawSprite(&s->g[G_MOTO], gfxMoto[0], g_motos[i].x8 >> 8, g_motos[i].y8 >> 8, q, camx, camy, g_motos[i].xs < 0);
         for (int i = 0; i < NUM_BADS; i++) {
             const BadE *b = &g_bads[i];
             if (!b->alive) continue;
@@ -556,6 +567,8 @@ int main(int argc, char **argv) {
         bgUpdate();
         oamUpdate(&oamMain);
         oamUpdate(&oamSub);
+        loadFrame(gfxMoto[0], &scales[scaleIdx].g[G_MOTO], (g_tick / 3) % 6);
+        loadFrame(gfxAura[0], &scales[scaleIdx].g[G_AURA], (g_tick >> 1) & 3);
 
         if (pendingSwap >= 0 && nextSeg == pendingSwap && nextReady) {   // aun dentro del VBlank: no se nota
             makeCurrent(pendingSwap);

@@ -8,6 +8,8 @@
 #define IN_BOOST 16
 #define IN_UP    32
 #define IN_LIGHT 64
+#define IN_TRICK 128     /* flecha o boton recien pulsado durante una acrobacia */
+#define IN_FINISH 256    /* L y R a la vez */
 
 #include "sfx.h"
 
@@ -35,6 +37,8 @@ typedef struct {
     int rot;                             /* inclinacion del sprite, en 256avos de vuelta (antihorario) */
     int safeX[2], safeY[2], safeT;       /* ultimas posiciones seguras (para reaparecer) */
     int boostSnd;      /* estado del sonido de boost */
+    int trick;         /* 1 = en el salto de acrobacias */
+    int trickN, trickWait, trickDone, trickPose, trickBonus;
 } Player;
 
 void player_init(Player *p);
@@ -42,6 +46,7 @@ void player_respawn(Player *p);          /* tras morir: vuelve a una posicion se
 void player_update(Player *p, unsigned held, unsigned pressed);
 int  player_frame(const Player *p);   /* indice de cuadro de sprite */
 int  player_attacking(const Player *p);
+void player_start_trick(Player *p);     /* rampa de acrobacias */
 
 void lvl_use_collision(const unsigned short *cs, const unsigned short *cr,
                        const unsigned short *ps, const unsigned short *py,

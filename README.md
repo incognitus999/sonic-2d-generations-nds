@@ -11,8 +11,8 @@ Controles
 - B / Y (mantener): boost (con aura). Sigue la direccion de Sonic: la direccion contraria lo voltea,
   sube con el por curvas y paredes, y el aura se inclina igual que Sonic
 - Abajo en el aire: stomp. Abajo corriendo: deslizarse (necesario para pasar bajo techos bajos)
-- R: light speed dash (salta de anillo en anillo si hay anillos cerca)
-- L: cambia la pantalla inferior entre el progreso del nivel (con fondo ilustrado) y los controles/informacion
+- Rampa de acrobacias: flechas o A/B/X/Y hacen acrobacias (suman COMBO y velocidad); L + R a la vez remata
+- L y R solo sirven para el remate (ya no hay light speed dash ni cambio de pagina abajo)
 - SELECT: cambiar zoom (100% -> 75% -> 50%)
 - START: (prueba) salta adelante: al siguiente anillo lejano, punto de control o la meta
 - Rieles: al caer sobre uno, Sonic se desliza: acelera cuesta abajo, no pierde velocidad al subir y sale con su impulso

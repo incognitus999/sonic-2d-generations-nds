@@ -38,7 +38,7 @@ int extras_frame(const Extra *e) {
 /* suelta a Sonic de lo que estuviera haciendo antes de lanzarlo */
 static void release(Player *p) {
     p->ground = 0; p->grind = 0; p->boost = 0; p->stomp = 0; p->rolling = 0;
-    p->light = 0; p->airAct = 0; p->airUsed = 0; p->dashT = 0;
+    p->light = 0; p->airAct = 0; p->airUsed = 0; p->dashT = 0; p->trick = 0;
 }
 
 static void bounce(Player *p) {           /* rebote al romper algo en el aire */
@@ -101,8 +101,8 @@ void extras_update(Player *p) {
         case EX_BOOSTRAMP: case EX_COLORRAMP:
             if (e->timer || p->hurt || p->xs < 0) break;
             release(p); p->faceLeft = 0; p->jumped = 0;
-            p->xs = (e->kind == EX_BOOSTRAMP ? 11 : 8) * 256;
-            p->ys = (e->kind == EX_BOOSTRAMP ? -6 : -7) * 256;
+            if (e->kind == EX_COLORRAMP) player_start_trick(p);
+            else { p->xs = 11 * 256; p->ys = -6 * 256; }
             e->timer = 30; sfx_play(SFX_SPRING);
             break;
         case EX_POLE_R: case EX_POLE_L: {

@@ -2,6 +2,7 @@
 #include <string.h>
 #include "hud.h"
 #include "hud_data.h"
+#include "trick.h"
 static u16 *gTop[2], *gTime[22], *gRing[10], *gBoost[2], *gShade[2];
 static u16 *sLife[10], *sMark, *sStar;
 static unsigned frames;
@@ -97,6 +98,7 @@ void hud_palette(const unsigned short *sprPal) {
     dmaCopy(sprPal, (u16 *)0x06890000, 512);
     dmaCopy(hud_main_pal, (u16 *)0x06890000 + 256, HUD_MAIN_NCOL * 2);
     dmaCopy(hud_hd_pal, (u16 *)0x06890000 + 512, HUD_HD_NCOL * 2);   /* paleta 2: reloj, anillo y tiempo */
+    trick_palette();
     vramSetBankF(VRAM_F_SPRITE_EXT_PALETTE);
     for (int i = 0; i < 2; i++) put(gTop[i], hud_top + i * 1024, 1024);
     for (int i = 0; i < 22; i++) put(gTime[i], hud_time + i * 512, 512);
