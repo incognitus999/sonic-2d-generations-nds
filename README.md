@@ -29,3 +29,8 @@ Si Sonic cae al vacio o muere, reaparece en el ultimo punto de control o en suel
 Si el juego se cuelga, la pantalla de abajo muestra "COLGADO en: ..." con el paso donde se detuvo.
 
 Icono de la ROM: icon.bmp (32x32, 16 colores). Fondo inferior: assets/bottom_bg.c (256x192).
+
+Objetos añadidos desde el .gmk (source/extras.c, assets/extras_data.c)
+- Super anillos (+10), 3 anillos rojos, monitores (+10 anillos / vida extra, se rompen atacando)
+- Rampas de salto, postes resorte (la punta lanza mas alto), aros de color, enemigos Crambeat
+- Meta: pantalla de resultados con tiempo, anillos, puntos y rango A-D; START reinicia el acto
