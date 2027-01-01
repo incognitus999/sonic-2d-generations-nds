@@ -37,7 +37,7 @@ static void gaugeUp(Player *p, int v) {
 }
 
 /* Sonic recibe dano: pierde los anillos, o muere si no tenia */
-static void hurtPlayer(Player *p, int fromX) {
+void hurtPlayer(Player *p, int fromX) {
     int px = p->x >> 8;
     if (p->invinc != 0 || p->hurt != 0) return;
     if (p->rings > 0) {

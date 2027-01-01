@@ -5,3 +5,6 @@ int  hud_draw(int oamN, int rings, int gauge, int boosting);  /* gauge en 8.8 */
 void hud_bottom(int show, int pct);                   /* pantalla de abajo */
 void hud_tick(int finished);
 void hud_death(void);
+void hud_extra_life(void);
+void hud_reset(void);
+unsigned hud_frames(void);

@@ -2,6 +2,7 @@
    Todo se calcula en pixeles originales, sin importar el zoom con el que se dibuje. */
 #include "physics.h"
 #include "entities.h"
+#include "extras.h"
 #include "level_config.h"
 
 #define ACC       17     /* 0.066875 */
@@ -216,7 +217,8 @@ static int targetInfo(int t, int *x, int *y) {
         *x = g_motos[t].x8 >> 8; *y = g_motos[t].y8 >> 8; return 1;
     }
     t -= NUM_MOTOS;
-    if (t >= NUM_BADS || !g_bads[t].alive) return 0;
+    if (t >= NUM_BADS) return extras_target(t - NUM_BADS, x, y);
+    if (!g_bads[t].alive) return 0;
     *x = g_bads[t].x8 >> 8; *y = g_bads[t].y8 >> 8; return 1;
 }
 
@@ -820,7 +822,7 @@ static void updateInner(Player *p, unsigned held, unsigned pressed) {
         if ((pressed & IN_JUMP) && p->airAct == 0 && !p->airUsed && !p->stomp && !p->hurt) {
             int best = -1, bd = HOMINGRANGE * HOMINGRANGE;
             int px = p->x >> 8, py = p->y >> 8;
-            for (int i = 0; i < NUM_MOTOS + NUM_BADS; i++) {
+            for (int i = 0; i < NUM_MOTOS + NUM_BADS + EX_COUNT; i++) {
                 int tx, ty, dx, dy, d2;
                 if (!targetInfo(i, &tx, &ty)) continue;
                 dx = tx - px; dy = ty - py;

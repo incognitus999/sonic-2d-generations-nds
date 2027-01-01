@@ -10,6 +10,7 @@
 #include "physics.h"
 #include "entities.h"
 #include "level_config.h"
+#include "extras.h"
 
 extern const unsigned short bottom_bg_pal[240];
 extern const unsigned char bottom_bg_data[256 * 192];
@@ -25,6 +26,13 @@ static int prevTx = -9999, prevTy = -9999;
 static int oamN;
 #include "hud.h"
 static int camLook = 0;
+static int finished = 0;
+
+// ---- sprites de los objetos extra: 4 huecos de 2 KB que se rellenan con lo que se ve ----
+#define EX_SLOTS 4
+static u16 *exGfxMem[EX_SLOTS];
+static int exKey[EX_SLOTS], exUsed[EX_SLOTS], exTick = 0;
+static void exInvalidate(void) { for (int i = 0; i < EX_SLOTS; i++) { exKey[i] = -1; exUsed[i] = 0; } }
 
 // ---- camara que se adelanta hacia donde mira Sonic (igual en los 3 zooms) ----
 #define CAM_AHEAD     64      // pixeles de pantalla: Sonic queda a 1/4 del borde que deja atras (0 = centrado)
@@ -181,6 +189,7 @@ static void applyScale(int k) {
     loadGroup(gfxSpinner, 4, &s->g[G_SPINNER]);
     dmaFillWords(0, gfxSonic, s->g[G_SONIC].dw * s->g[G_SONIC].dh);
     curFrame = -1;
+    exInvalidate();
     prevTx = prevTy = -9999;
     (void)k;                                     // el zoom se muestra en updatePage()
 }
@@ -237,6 +246,42 @@ static void drawSprite(const SprGroup *g, u16 *gfx, int wx, int wy, int q, int c
     if (ox <= -g->dw || ox >= 256 || oy <= -g->dh || oy >= 192 || oamN >= 127) return;
     oamSet(&oamMain, oamN++, ox, oy, 0, 0, szEnum(g->dw, g->dh), SpriteColorFormat_256Color, gfx,
            -1, false, false, flip ? true : false, false, false);
+}
+
+static void drawExtra(const Extra *e, int q, int camx, int camy) {
+    const ExGfx *g = &ex_gfx[scaleIdx][e->kind];
+    int ox = ((e->x * q) >> 2) - camx + g->bx, oy = ((e->y * q) >> 2) - camy + g->by;
+    if (ox <= -g->dw || ox >= 256 || oy <= -g->dh || oy >= 192 || oamN >= 127) return;
+    int f = extras_frame(e) % g->n, key = e->kind * 16 + f, slot = -1;
+    for (int i = 0; i < EX_SLOTS; i++) if (exKey[i] == key) slot = i;
+    if (slot < 0) {                                  // el hueco que lleve mas tiempo sin usarse
+        slot = 0;
+        for (int i = 1; i < EX_SLOTS; i++) if (exUsed[i] < exUsed[slot]) slot = i;
+        if (exUsed[slot] == exTick) return;          // todos ocupados en este cuadro
+        DC_FlushRange(g->frames + f * g->dw * g->dh, g->dw * g->dh);
+        dmaCopy(g->frames + f * g->dw * g->dh, exGfxMem[slot], g->dw * g->dh);
+        exKey[slot] = key;
+    }
+    exUsed[slot] = exTick;
+    oamSet(&oamMain, oamN++, ox, oy, 0, 0, szEnum(g->dw, g->dh), SpriteColorFormat_256Color, exGfxMem[slot],
+           -1, false, false, false, false, false);
+}
+
+// ---- resultados al cruzar la meta (puntuacion y rangos del juego original) ----
+static void showResults(int rings) {
+    int cs = (int)((u64)hud_frames() * 100 / 60), secs = cs / 100, bonus = 0;
+    for (int t = secs + 1; t <= 250; t++) bonus += t <= 75 ? 500 : t <= 130 ? 300 : t <= 190 ? 200 : 100;
+    int total = rings * 10 + bonus;
+    char rank = total >= 38000 ? 'A' : total >= 19000 ? 'B' : total >= 7000 ? 'C' : 'D';
+    hudPage = 1;
+    applyPageVideo();
+    iprintf("\x1b[2J\x1b[3;8HACTO COMPLETADO");
+    iprintf("\x1b[6;4HTiempo       %d:%02d.%02d", cs / 6000, (cs / 100) % 60, cs % 100);
+    iprintf("\x1b[8;4HAnillos      %d", rings);
+    iprintf("\x1b[10;4HAnillos rojos %d / 3", g_redRings);
+    iprintf("\x1b[13;4HPuntos       %d", total);
+    iprintf("\x1b[15;4HRANGO        %c", rank);
+    iprintf("\x1b[20;4HSTART: jugar de nuevo");
 }
 
 // tramo que le toca a una posicion (con los cambios en la mitad de las zonas compartidas)
@@ -300,6 +345,8 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 4; i++) gfxSpinner[i] = ALLOC(G_SPINNER);
 
     hud_init();
+    for (int i = 0; i < EX_SLOTS; i++) exGfxMem[i] = oamAllocateGfx(&oamMain, SpriteSize_64x32, SpriteColorFormat_256Color);
+    exInvalidate();
     STEP("4 sprites");
     audio_init();
     STEP("5 audio");
@@ -322,6 +369,7 @@ int main(int argc, char **argv) {
     Player pl;
     player_init(&pl);
     entities_init();
+    extras_init();
     irqSet(IRQ_VBLANK, vblankWatch);
     irqEnable(IRQ_VBLANK);
 
@@ -340,6 +388,16 @@ int main(int argc, char **argv) {
         if (d & (KEY_B | KEY_Y)) pr |= IN_BOOST;
         if (d & KEY_DOWN) pr |= IN_DOWN;
         if (d & KEY_R) pr |= IN_LIGHT;
+        if (finished) {                                  // en la meta Sonic frena solo
+            in = pr = 0;
+            if (d & KEY_START) {
+                finished = 0;
+                player_init(&pl); entities_init(); extras_init(); hud_reset();
+                camLook = 0; camSnap(0); hudPage = 0; drawPage();
+                activateSegment(segFor(NAT_START_X));
+            }
+            d = 0;
+        }
         if (d & KEY_L) { hudPage ^= 1; drawPage(); }
         if (d & KEY_SELECT) { scaleIdx = (scaleIdx + 1) % NUM_SCALES; applyScale(scaleIdx); activateSegment(curSeg); }
         if (d & KEY_START) warpAhead(&pl);
@@ -348,6 +406,10 @@ int main(int argc, char **argv) {
         player_update(&pl, in, pr);
         STAGE("entidades");
         entities_update(&pl);
+        extras_update(&pl);
+        if (!finished && (pl.x >> 8) >= ent_checks[NUM_WAYPOINTS - 1][0] - 24) {
+            finished = 1; sfx_play(SFX_RING); showResults(pl.rings);
+        }
         if (pl.dead) {                                   // reaparece en una posicion segura reciente
             hud_death(); player_respawn(&pl); camLook = 0; camSnap(pl.faceLeft);
             activateSegment(segFor(pl.x >> 8));
@@ -444,7 +506,7 @@ int main(int argc, char **argv) {
             int goal = ent_checks[NUM_WAYPOINTS - 1][0], pct = goal > 0 ? (pl.x >> 8) * 100 / goal : 0;
             if (pct < 0) pct = 0;
             if (pct > 100) pct = 100;
-            hud_tick(pct >= 100);
+            hud_tick(finished);
             oamN = hud_draw(1, pl.rings, pl.gauge, pl.boost);
             hud_bottom(hudPage == 0, pct);
         }
@@ -480,9 +542,12 @@ int main(int argc, char **argv) {
             else if (b->type == 1) drawSprite(&s->g[G_BUZZER], gfxBuzzer[(g_tick >> 2) & 1], b->x8 >> 8, b->y8 >> 8, q, camx, camy, b->dir < 0);
             else drawSprite(&s->g[G_SPINNER], gfxSpinner[(g_tick >> 3) & 3], b->x8 >> 8, b->y8 >> 8, q, camx, camy, 0);
         }
+        exTick++;
+        for (int i = 0; i < EX_COUNT; i++)
+            if (!g_extras[i].gone) drawExtra(&g_extras[i], q, camx, camy);
         oamClear(&oamMain, oamN, 128 - oamN);
 
-        if ((g_tick & 3) == 0) {
+        if (!finished && (g_tick & 3) == 0) {
             updatePage(&pl);
         }
 

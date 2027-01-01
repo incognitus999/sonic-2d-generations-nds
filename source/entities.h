@@ -18,6 +18,7 @@ extern int g_tick;
 #define MOTO_FOOT 16
 
 void entities_init(void);
+void hurtPlayer(Player *p, int fromX);
 void entities_update(Player *p);
 
 #endif

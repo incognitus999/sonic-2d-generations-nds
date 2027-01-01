@@ -9,6 +9,9 @@ static int lives = 5, lastX = -1, anim = -1, bg;
 static unsigned runT;                       /* reloj propio del icono que corre */
 
 void hud_death(void) { if (lives > 0) lives--; }
+void hud_extra_life(void) { if (lives < 9) lives++; }
+void hud_reset(void) { frames = 0; lives = 5; }
+unsigned hud_frames(void) { return frames; }
 void hud_tick(int finished) { if (!finished) frames++; }
 
 static void put(u16 *dst, const u8 *src, int n) { dmaCopy(src, dst, n); }
