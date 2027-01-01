@@ -80,7 +80,7 @@ static void cranesUpdate(Player *p) {
         if (p->dead) { c->move = 0; continue; }
         int release = c->y < c->baseY + 30;
         if (!release) c->y -= 6;
-        p->x = c->x << 8; p->y = (c->y + 34) << 8;
+        p->x = c->x << 8; p->y = (c->y + 34) << 8; p->hang = 2;
         p->xs = p->ys = 0; p->ground = 0; p->jumped = 0; p->boost = 0; p->stomp = 0; p->rolling = 0;
         p->airAct = 0; p->airUsed = 0; p->dashT = 0; p->grind = 0; p->light = 0;
         if (release) { c->move = 0; p->ys = -8 * 256; sfx_play(SFX_SPRING); }

@@ -43,7 +43,7 @@ static void release(Player *p) {
 
 static void bounce(Player *p) {           /* rebote al romper algo en el aire */
     if (p->ground) return;
-    if (p->airAct == 1) { p->ys = -5 * 256; p->airAct = 0; p->airUsed = 0; p->jumped = 1; }
+    if (p->airAct == 1) { p->flipT = 45; p->ys = -5 * 256; p->airAct = 0; p->airUsed = 0; p->jumped = 1; }
     else if (p->stomp != 1) p->ys = -4 * 256;
 }
 

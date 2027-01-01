@@ -53,7 +53,7 @@ void hurtPlayer(Player *p, int fromX) {
 static void killEnemy(Player *p) {
     gaugeUp(p, 10 * 256); sfx_play(SFX_KILL);
     if (!p->ground) {
-        if (p->airAct == 1) { p->ys = -5 * 256; p->airAct = 0; p->airUsed = 0; p->jumped = 1; }
+        if (p->airAct == 1) { p->flipT = 45; p->ys = -5 * 256; p->airAct = 0; p->airUsed = 0; p->jumped = 1; }
         else if (p->stomp != 1) p->ys = -4 * 256;
     }
 }
@@ -100,6 +100,7 @@ void entities_update(Player *p) {
             else if (dir == 1) { p->xs = -st * 256; p->faceLeft = 1; }
             else { p->ys = st * 256; p->ground = 0; }
             p->rolling = 0; p->boost = 0; p->airAct = 0; p->stomp = 0; p->airUsed = 0; p->grind = 0; p->trick = 0;
+            if (dir <= 1) p->spinT = 30;
             sfx_play(SFX_SPRING); boostCool = 20;
         }
     }

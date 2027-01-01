@@ -36,6 +36,8 @@ typedef struct {
     int ldone, lfree, lpend;                          /* loop recien dejado y sentido en que se puede salir */
     int rot;                             /* inclinacion del sprite, en 256avos de vuelta (antihorario) */
     int safeX[2], safeY[2], safeT;       /* ultimas posiciones seguras (para reaparecer) */
+    int idleT, pushT, lastX;             /* animaciones: reposo largo y empujar */
+    int flipT, spinT, hang, rank;        /* voltereta, impulsor, grua y pose de rango (1..4 = A..D) */
     int boostSnd;      /* estado del sonido de boost */
     int trick;         /* 1 = en el salto de acrobacias */
     int trickN, trickWait, trickDone, trickPose, trickBonus;
@@ -45,6 +47,7 @@ void player_init(Player *p);
 void player_respawn(Player *p);          /* tras morir: vuelve a una posicion segura reciente */
 void player_update(Player *p, unsigned held, unsigned pressed);
 int  player_frame(const Player *p);   /* indice de cuadro de sprite */
+void player_die_pose(Player *p);
 int  player_attacking(const Player *p);
 void player_start_trick(Player *p);     /* rampa de acrobacias */
 

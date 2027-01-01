@@ -12,6 +12,7 @@
 #include "level_config.h"
 #include "extras.h"
 #include "trick.h"
+#include "anims.h"
 #include "setpieces.h"
 
 extern const unsigned short bottom_bg_pal[240];
@@ -29,6 +30,7 @@ static int oamN;
 #include "hud.h"
 static int camLook = 0;
 static int finished = 0;
+static int dieT = 0;
 
 // ---- sprites de los objetos extra: 4 huecos de 2 KB que se rellenan con lo que se ve ----
 #define EX_SLOTS 4
@@ -182,6 +184,7 @@ static void applyScale(int k) {
     dmaCopy(s->pal, BG_PALETTE, 512);
     dmaCopy(s->sprPal, SPRITE_PALETTE, 512);
     trick_load(k);
+    anims_load(k);
     hud_palette(s->sprPal);
     loadGroup(gfxRing, 8, &s->g[G_RING]);
     loadGroup(gfxMoto, 1, &s->g[G_MOTO]);
@@ -270,7 +273,7 @@ static void drawExtra(const Extra *e, int q, int camx, int camy) {
 }
 
 // ---- resultados al cruzar la meta (puntuacion y rangos del juego original) ----
-static void showResults(int rings) {
+static int showResults(int rings) {
     int cs = (int)((u64)hud_frames() * 100 / 60), secs = cs / 100, bonus = 0;
     for (int t = secs + 1; t <= 250; t++) bonus += t <= 75 ? 500 : t <= 130 ? 300 : t <= 190 ? 200 : 100;
     int total = rings * 10 + bonus;
@@ -284,6 +287,7 @@ static void showResults(int rings) {
     iprintf("\x1b[13;4HPuntos       %d", total);
     iprintf("\x1b[15;4HRANGO        %c", rank);
     iprintf("\x1b[20;4HSTART: jugar de nuevo");
+    return rank - 'A' + 1;
 }
 
 // tramo que le toca a una posicion (con los cambios en la mitad de las zonas compartidas)
@@ -409,16 +413,19 @@ int main(int argc, char **argv) {
         if (d & KEY_START) warpAhead(&pl);
 
         STAGE("fisica");
-        player_update(&pl, in, pr);
-        STAGE("entidades");
-        entities_update(&pl);
-        extras_update(&pl);
-        setpieces_update(&pl, (lastCamY + 192) * 4 / scales[scaleIdx].q);
-        if (!finished && (pl.x >> 8) >= ent_checks[NUM_WAYPOINTS - 1][0] - 24) {
-            finished = 1; sfx_play(SFX_RING); showResults(pl.rings);
+        if (!pl.dead) {
+            player_update(&pl, in, pr);
+            STAGE("entidades");
+            entities_update(&pl);
+            extras_update(&pl);
+            setpieces_update(&pl, (lastCamY + 192) * 4 / scales[scaleIdx].q);
         }
-        if (pl.dead) {                                   // reaparece en una posicion segura reciente
-            hud_death(); player_respawn(&pl); camLook = 0; camSnap(pl.faceLeft);
+        if (!finished && (pl.x >> 8) >= ent_checks[NUM_WAYPOINTS - 1][0] - 24) {
+            finished = 1; sfx_play(SFX_RING); pl.rank = showResults(pl.rings);
+        }
+        if (pl.dead && ++dieT < 45) player_die_pose(&pl); // se ve la pose de derrota antes de reaparecer
+        else if (pl.dead) {                              // reaparece en una posicion segura reciente
+            dieT = 0; hud_death(); player_respawn(&pl); camLook = 0; camSnap(pl.faceLeft);
             activateSegment(segFor(pl.x >> 8));
         }
 
@@ -483,12 +490,18 @@ int main(int argc, char **argv) {
             const SprGroup *g = &s->g[G_SONIC];
             int f = player_frame(&pl);
             int dw = g->dw, dh = g->dh, bx0 = g->bx0, by0 = g->by0;
-            if (f >= SPR_NFRAMES) {                  // acrobacia: otro tamano y origen
+            if (f >= SPR_NFRAMES + 26) {             // animaciones extra
+                int size;
+                anims_frame(gfxSonic, f - SPR_NFRAMES - 26, &size, &bx0, &by0);
+                dw = dh = size;
+                curFrame = -2;
+            } else if (f >= SPR_NFRAMES) {           // acrobacia: otro tamano y origen
                 int size;
                 trick_frame(gfxSonic, f - SPR_NFRAMES, &size, &bx0, &by0);
                 dw = dh = size;
-                curFrame = -1;
+                curFrame = -1; anims_invalidate();
             } else if (f != curFrame) {
+                anims_invalidate();
                 if (curFrame < 0) dmaFillWords(0, gfxSonic, scales[scaleIdx].g[G_SONIC].dw * scales[scaleIdx].g[G_SONIC].dh);
                 loadFrame(gfxSonic, g, f);
                 curFrame = f;
