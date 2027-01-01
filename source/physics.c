@@ -104,7 +104,7 @@ static int railSteep(int x, int top, int dir);
 static int steepStart(Player *p, int x, int top, int dir);
 
 void player_init(Player *p) {
-    p->lpend = 0;
+    p->ldone = p->lfree = p->lpend = 0;
     p->x = NAT_START_X << 8;
     p->y = (NAT_START_Y - 90) << 8;
     p->xs = p->ys = 0;
@@ -583,37 +583,51 @@ static void steepStep(Player *p, unsigned pressed) {
 #define LOOPGRAV (GRAV / 2)
 #define LOOPFRIC 64        /* 0.25: freno al soltar la direccion, para que no complete la vuelta solo */
 
-/* Los loops son obligatorios: en la columna central no se puede cruzar sin entrar.
-   Por el suelo se entra a cualquier velocidad; por el aire (o sin poder entrar) se choca. */
+/* La curva dibujada no nace en el centro sino a un lado: Sonic sigue corriendo por el suelo y empieza a subir
+   al llegar a la base de la curva (LOOPENTRY de 256 de vuelta = 22 grados del circulo). */
+#define LOOPENTRY 16
+#define LOOPBLEND (24 * 256)          /* tramo en el que se pasa del suelo al circulo sin saltos */
+
+static int loopEntryX(int r) { return (r * sin_tab[LOOPENTRY]) >> 8; }
+
+/* Los loops son obligatorios, pero sin paredes: si Sonic llega por el aire cae sobre la curva con su
+   velocidad, y si salta o se cae desde dentro (lpend) vuelve a la curva antes de poder salir por delante. */
+static void loopCapture(Player *p, int i, int dir) {
+    int cx = ent_loops[i][0], cy = ent_loops[i][1], r = ent_loops[i][2];
+    int a = (dir * LOOPENTRY) & 255;
+    int tx = (cx << 8) + r * sin_tab[a], ty = (cy << 8) + r * sin_tab[(a + 64) & 255]
+             + r * (256 - sin_tab[64 + LOOPENTRY]);
+    p->ox = p->x - tx; p->oy = p->y - ty;                 /* se corrige poco a poco: sin tirones */
+    p->grind = 4; p->lp = i; p->lth = dir * LOOPENTRY * 256; p->ldir = dir;
+    p->gv = p->xs * dir > 0 ? p->xs : 0;
+    p->lpend = 0; p->ground = 0; p->jumped = 0; p->airUsed = 0; p->airAct = 0; p->stomp = 0; p->rolling = 0;
+    p->crouch = p->lookup = 0;
+}
+
 static void loopGate(Player *p, int oldx) {
-    if (p->grind == 4) return;
-    if (p->lpend) {                        /* salto o caida desde dentro: regresa al lado de entrada */
-        int cx = ent_loops[p->lpend - 1][0] << 8, d = p->ldir, far = (p->x - cx) * d;
-        if (far < 0) p->lpend = 0;
-        else {
-            p->x -= d * (far + 256 < 6 * 256 ? far + 256 : 6 * 256);
-            if (p->xs * d > 0) p->xs = 0;
-        }
+    if (p->ldone) {                        /* ya se salio de este loop: se rearma al alejarse */
+        int i = p->ldone - 1;
+        if (absi((p->x >> 8) - ent_loops[i][0]) > loopEntryX(ent_loops[i][2]) + 32) p->ldone = 0;
+    }
+    if (p->grind || p->hurt || p->light || p->dead) return;
+    if (p->lpend) {
+        int i = p->lpend - 1, r = ent_loops[i][2];
+        int far = ((p->x >> 8) - ent_loops[i][0]) * p->ldir;
+        if (far < -r - 32) p->lpend = 0;                   /* se devolvio: sale por donde entro */
+        else if (far > r || (far > loopEntryX(r) && (p->ground || p->ys >= 0))) loopCapture(p, i, p->ldir);
         return;
     }
     for (int i = 0; i < NUM_LOOPS; i++) {
-        int cx = ent_loops[i][0] << 8, cy = ent_loops[i][1], r = ent_loops[i][2], y = p->y >> 8, dir;
-        if (oldx < cx && p->x >= cx) dir = 1;
-        else if (oldx > cx && p->x <= cx) dir = -1;
+        int cx = ent_loops[i][0], cy = ent_loops[i][1], r = ent_loops[i][2], y = p->y >> 8, dir, above = 0;
+        int off = loopEntryX(r);
+        if (oldx < ((cx + off) << 8) && p->x >= ((cx + off) << 8)) dir = 1;
+        else if (oldx > ((cx - off) << 8) && p->x <= ((cx - off) << 8)) dir = -1;
         else continue;
         if (y < cy - r - 120 || y > cy + r + 20) continue;
-        {   /* si entre Sonic y el hueco del loop hay terreno, va caminando (o saltando) por encima: no se bloquea */
-            int above = 0;
-            for (int k = y; k < cy - r; k++) if (lvl_solid(ent_loops[i][0], k)) { above = 1; break; }
-            if (above) continue;
-        }
-        if (p->ground && !p->grind && !p->hurt && !p->light && y >= cy + r - 16) {
-            p->grind = 4; p->lp = i; p->lth = 0; p->ldir = dir; p->gv = p->xs;
-            p->ground = 0; p->jumped = 0; p->airUsed = 0; p->airAct = 0; p->stomp = 0; p->rolling = 0; p->crouch = p->lookup = 0;
-        } else {
-            p->x = cx - dir * 256; p->xs = 0; p->boost = 0;
-            if (p->airAct == 1) p->airAct = 0;
-        }
+        for (int k = y; k < cy - r; k++) if (lvl_solid(cx, k)) { above = 1; break; }   /* va por encima del loop */
+        if (above) continue;
+        if (p->ldone == i + 1 && p->lfree == dir) continue;
+        loopCapture(p, i, dir);
         return;
     }
 }
@@ -650,14 +664,27 @@ static void loopStep(Player *p, unsigned held, unsigned pressed) {
     if (v) p->faceLeft = v < 0;
     p->lth += v * 41 / r;
     prog = p->lth * p->ldir;
-    if (prog >= 256 * 256 || prog < 0) {                       /* vuelta completa, o salio por donde entro */
-        p->x = (cx << 8) + (prog < 0 ? -p->ldir : p->ldir) * 256; p->y = (cy + r) << 8;
+    if (prog >= (256 - LOOPENTRY) * 256 || prog < LOOPENTRY * 256) {   /* vuelta completa, o salio por donde entro */
+        int back = prog < LOOPENTRY * 256, off = loopEntryX(r);
+        p->x = (cx + (back ? p->ldir : -p->ldir) * off) << 8; p->y = (cy + r) << 8;
+        p->ldone = p->lp + 1; p->lfree = back ? -p->ldir : p->ldir;
         p->grind = 0; p->grindCool = 8; p->ground = 1; p->xs = v; p->ys = 0;
         snapGround(p);
         return;
     }
     a = (p->lth >> 8) & 255; sn = sin_tab[a]; cs = sin_tab[(a + 64) & 255];
     p->x = (cx << 8) + r * sn; p->y = (cy << 8) + r * cs;
+    {   /* cerca de la entrada y la salida se une con el suelo */
+        int d = prog - LOOPENTRY * 256, d2 = (256 - LOOPENTRY) * 256 - prog;
+        if (d2 < d) d = d2;
+        if (d < LOOPBLEND) p->y += r * (256 - sin_tab[64 + LOOPENTRY]) * ((LOOPBLEND - d) >> 6) / (LOOPBLEND >> 6);
+    }
+    {   /* resto de la caida o del salto con el que llego */
+        int k = 8 * 256;
+        p->ox -= p->ox > k ? k : (p->ox < -k ? -k : p->ox);
+        p->oy -= p->oy > k ? k : (p->oy < -k ? -k : p->oy);
+        p->x += p->ox; p->y += p->oy;
+    }
     p->xs = v; p->ys = 0;
     if (cs < 0 && v * v < LOOPGRAV * r * -cs) {                /* sin velocidad arriba: se cae */
         p->grind = 0; p->grindCool = 30;
