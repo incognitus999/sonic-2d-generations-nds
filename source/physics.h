@@ -36,6 +36,7 @@ typedef struct {
     int ldone, lfree, lpend;                          /* loop recien dejado y sentido en que se puede salir */
     int rot;                             /* inclinacion del sprite, en 256avos de vuelta (antihorario) */
     int safeX[2], safeY[2], safeT;       /* ultimas posiciones seguras (para reaparecer) */
+    int fallPose;                        /* tras impulso sin objetivo o boost en el aire: pose de caida */
     int idleT, pushT, lastX;             /* animaciones: reposo largo y empujar */
     int flipT, spinT, hang, rank;        /* voltereta, impulsor, grua y pose de rango (1..4 = A..D) */
     int boostSnd;      /* estado del sonido de boost */

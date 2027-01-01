@@ -149,6 +149,7 @@ void player_init(Player *p) {
     p->xs = p->ys = 0;
     p->ground = p->rolling = p->faceLeft = p->jumped = 0;
     p->anim = 0; p->animPos = 0;
+    p->fallPose = 0;
     p->idleT = p->pushT = p->lastX = p->flipT = p->spinT = p->hang = p->rank = 0;
     p->boost = 0; p->gauge = 50 * 256;
     p->airAct = p->airTimer = p->airUsed = p->target = 0;
@@ -255,6 +256,13 @@ static void animate(Player *p, int dir) {
     if (p->spinT) { p->spinT--; if (!p->ground) p->spinT = 0; }
     if (p->hang) p->hang--;
 
+    /* impulso sin objetivo o boost en el aire: despues Sonic cae con los brazos arriba.
+       Se olvida al tocar suelo o riel, o si otra cosa lo lanza (homing, aro, resorte, grua) */
+    if (p->ground || p->grind || p->airAct == 1 || p->airAct == 3 || p->stomp || p->hurt || p->hang || p->trick ||
+        (!p->boost && p->airAct != 2 && p->ys <= -4 * 256)) p->fallPose = 0;
+    else if (p->airAct == 2 || p->boost) p->fallPose = 1;
+    if (p->fallPose) p->flipT = 0;
+
     /* empujar: se pulsa hacia un lado y Sonic no avanza */
     if (p->ground && !p->grind && dir != 0 && (p->x >> 8) == p->lastX) p->pushT++;
     else p->pushT = 0;
@@ -279,6 +287,7 @@ static void animate(Player *p, int dir) {
     else if (p->stomp == 2) { spd = 46; a = A_STOMPEND; }
     else if (!p->ground && p->grind != 4) {
         if (p->flipT) SET(FLIP);
+        else if (p->fallPose && p->airAct != 2) SET(AIRFALL);        /* el impulso en si sigue siendo bola */
         else if (p->jumped || p->airAct) { spd = 90; a = A_JUMP; }   /* bola, tambien en el impulso aereo */
         else if (p->ys < 0) SET(RISE);                               /* resorte, poste o grua */
         else SET(AIRFALL);
