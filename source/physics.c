@@ -33,6 +33,10 @@
 #define STOMPSPD  2560   /* 10.0 */
 
 /* rampa de acrobacias (valores del .gmk) */
+/* rampa roja (del .gmk): Speed = 11 + Boost*2 y Gravity += 0.23 - 6.75/65 por cuadro */
+#define SHOOMSPD   2816   /* 11.0 */
+#define SHOOMBOOST 512    /* +2.0 con boost */
+#define SHOOMGRAV  32     /* 0.126 */
 #define TRICKSPD   2048   /* 8.0 horizontal */
 #define TRICKMAX   2816   /* 11.0 */
 #define TRICKVY    1280   /* 5.0 hacia arriba */
@@ -264,7 +268,7 @@ static void animate(Player *p, int dir) {
     if (p->fallPose) p->flipT = 0;
 
     /* rampa roja: la pose de vuelo dura hasta aterrizar o hacer otra cosa */
-    if (p->ground || p->grind || p->airAct || p->stomp || p->hurt || p->hang || p->light || p->boost) p->shoom = 0;
+    if (p->ground || p->grind || p->airAct || p->stomp || p->hurt || p->hang || p->light) p->shoom = 0;
 
     /* empujar: se pulsa hacia un lado y Sonic no avanza */
     if (p->ground && !p->grind && dir != 0 && (p->x >> 8) == p->lastX) p->pushT++;
@@ -313,6 +317,9 @@ static void animate(Player *p, int dir) {
     else if (sp <= 2000) { spd = 44; a = A_RUN; }
     else if (sp <= 2560) { spd = 90; a = A_RUN; }
     else { spd = 90; a = A_FAST; }
+    /* el primer cuadro de caminar es Sonic de pie: al arrancar desde quieto o desde la espera
+       se salta, para pasar directo al primer paso */
+    if (a == A_WALK && (p->anim == A_IDLE || p->anim == A_WAIT)) { p->anim = a; p->animPos = 1 << 8; }
     setAnim(p, a, spd);
 }
 
@@ -967,6 +974,11 @@ static void updateInner(Player *p, unsigned held, unsigned pressed) {
             p->xs = TRICKSPD + p->trickBonus;
             if (p->xs > TRICKMAX) p->xs = TRICKMAX;
             p->ys += GRAV - TRICKLIFT;
+            if (p->ys > MAXFALL) p->ys = MAXFALL;
+        } else if (p->shoom) {          /* rampa roja: velocidad fija y vuelo largo hasta el palo */
+            p->xs = SHOOMSPD + (p->boost ? SHOOMBOOST : 0);
+            p->faceLeft = 0;
+            p->ys += SHOOMGRAV;
             if (p->ys > MAXFALL) p->ys = MAXFALL;
         } else {
             if (p->boost) {
