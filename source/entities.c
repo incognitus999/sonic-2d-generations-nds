@@ -87,7 +87,7 @@ void entities_update(Player *p) {
         if (absi(px - s->x) < 20 && p->ys >= 0 &&
             py + NAT_FOOT >= s->y - 16 && py + NAT_FOOT <= s->y + 12) {
             p->ys = -s->strength * 256; p->ground = 0; p->grind = 0; sfx_play(SFX_SPRING); p->jumped = 0; p->airAct = 0; p->airUsed = 0;
-            p->stomp = 0; s->timer = 20; p->trick = 0;
+            p->stomp = 0; s->timer = 20; p->trick = 0; p->shoom = 0;
         }
     }
 
@@ -99,7 +99,7 @@ void entities_update(Player *p) {
             if (dir == 0) { p->xs = st * 256; p->faceLeft = 0; }
             else if (dir == 1) { p->xs = -st * 256; p->faceLeft = 1; }
             else { p->ys = st * 256; p->ground = 0; }
-            p->rolling = 0; p->boost = 0; p->airAct = 0; p->stomp = 0; p->airUsed = 0; p->grind = 0; p->trick = 0;
+            p->rolling = 0; p->boost = 0; p->airAct = 0; p->stomp = 0; p->airUsed = 0; p->grind = 0; p->trick = 0; p->shoom = 0;
             if (dir <= 1) p->spinT = 30;
             sfx_play(SFX_SPRING); boostCool = 20;
         }

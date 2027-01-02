@@ -63,4 +63,8 @@
 #define X_RANKWAIT_LEN 8
 #define X_RANKWAIT_LOOP 0
 #define X_RANKWAIT_SPD 46
-#define X_NFRAMES 211
+#define X_SHOOM_BASE 211
+#define X_SHOOM_LEN 5
+#define X_SHOOM_LOOP 3
+#define X_SHOOM_SPD 51
+#define X_NFRAMES 216

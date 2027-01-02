@@ -149,7 +149,7 @@ void player_init(Player *p) {
     p->xs = p->ys = 0;
     p->ground = p->rolling = p->faceLeft = p->jumped = 0;
     p->anim = 0; p->animPos = 0;
-    p->fallPose = 0;
+    p->fallPose = p->shoom = 0;
     p->idleT = p->pushT = p->lastX = p->flipT = p->spinT = p->hang = p->rank = 0;
     p->boost = 0; p->gauge = 50 * 256;
     p->airAct = p->airTimer = p->airUsed = p->target = 0;
@@ -216,7 +216,7 @@ typedef struct { short start, len, loop; } AnimDef;
 enum { A_IDLE, A_WALK, A_RUN, A_FAST, A_JUMP, A_FALL, A_SKID, A_SLIDE, A_CROUCH, A_LOOKUP, A_HURT, A_STOMPF, A_STOMPEND, A_LIGHT,
        A_TRICK, A_TRICK1, A_TRICK2, A_TRICK3,
        A_WAIT, A_PUSH, A_AIRFALL, A_RISE, A_GRIND, A_WOBBLEA, A_WOBBLEB, A_DIE, A_FLIP, A_HANG, A_SPIN,
-       A_RANKA, A_RANKB, A_RANKC, A_RANKD, A_RANKWAIT };
+       A_RANKA, A_RANKB, A_RANKC, A_RANKD, A_RANKWAIT, A_SHOOM };
 #define XA(n) { SPR_NFRAMES + 26 + X_##n##_BASE, X_##n##_LEN, X_##n##_LOOP }
 static const AnimDef animDefs[] = {
     { ANIM_IDLE_START, ANIM_IDLE_LEN, 0 },   { ANIM_WALK_START, ANIM_WALK_LEN, 0 },
@@ -229,7 +229,7 @@ static const AnimDef animDefs[] = {
     /* acrobacias: cuadros 0..25 de trick*.bin, se quedan en la ultima pose */
     { SPR_NFRAMES, 8, 7 }, { SPR_NFRAMES + 8, 11, 10 }, { SPR_NFRAMES + 19, 2, 1 }, { SPR_NFRAMES + 21, 5, 4 },
     XA(WAIT), XA(PUSH), XA(AIRFALL), XA(RISE), XA(GRIND), XA(WOBBLEA), XA(WOBBLEB), XA(DIE), XA(FLIP), XA(HANG),
-    XA(SPIN), XA(RANKA), XA(RANKB), XA(RANKC), XA(RANKD), XA(RANKWAIT)
+    XA(SPIN), XA(RANKA), XA(RANKB), XA(RANKC), XA(RANKD), XA(RANKWAIT), XA(SHOOM)
 };
 
 #define SET(n) (a = A_##n, spd = X_##n##_SPD)
@@ -263,6 +263,9 @@ static void animate(Player *p, int dir) {
     else if (p->airAct == 2 || p->boost) p->fallPose = 1;
     if (p->fallPose) p->flipT = 0;
 
+    /* rampa roja: la pose de vuelo dura hasta aterrizar o hacer otra cosa */
+    if (p->ground || p->grind || p->airAct || p->stomp || p->hurt || p->hang || p->light || p->boost) p->shoom = 0;
+
     /* empujar: se pulsa hacia un lado y Sonic no avanza */
     if (p->ground && !p->grind && dir != 0 && (p->x >> 8) == p->lastX) p->pushT++;
     else p->pushT = 0;
@@ -286,7 +289,8 @@ static void animate(Player *p, int dir) {
     else if (p->stomp == 1) { spd = 0; a = A_STOMPF; }
     else if (p->stomp == 2) { spd = 46; a = A_STOMPEND; }
     else if (!p->ground && p->grind != 4) {
-        if (p->flipT) SET(FLIP);
+        if (p->shoom) SET(SHOOM);
+        else if (p->flipT) SET(FLIP);
         else if (p->fallPose && p->airAct != 2) SET(AIRFALL);        /* el impulso en si sigue siendo bola */
         else if (p->jumped || p->airAct) { spd = 90; a = A_JUMP; }   /* bola, tambien en el impulso aereo */
         else if (p->ys < 0) SET(RISE);                               /* resorte, poste o grua */
@@ -298,7 +302,7 @@ static void animate(Player *p, int dir) {
     else if (p->pushT > 8) SET(PUSH);
     else if (p->boost) { spd = 115; a = A_FAST; }
     else if (dir != 0 && ((dir > 0 && p->xs < -1024) || (dir < 0 && p->xs > 1024))) { spd = 0; a = A_SKID; }
-    else if (sp < 38) {
+    else if (sp < 38 && dir == 0) {      /* con direccion pulsada camina ya, sin pasar por el idle */
         int l = still ? ledge(p) : 0;
         if (l == 1) SET(WOBBLEA);
         else if (l == 2) SET(WOBBLEB);

@@ -18,6 +18,7 @@ typedef struct {
     int xs, ys;        /* velocidad, punto fijo 8.8 */
     int ground, rolling, faceLeft, jumped;
     int anim, animPos; /* animacion actual y posicion (8.8) */
+    int shoom;         /* lanzado por la rampa roja: pose de vuelo */
     int boost;         /* 1 = usando boost */
     int gauge;         /* energia de boost, 8.8 (0..100) */
     int airAct;        /* 0 nada, 1 homing attack, 2 impulso aereo */
