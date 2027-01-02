@@ -14,6 +14,7 @@ void hud_death(void) { if (lives > 0) lives--; }
 void hud_extra_life(void) { if (lives < 9) lives++; }
 void hud_reset(void) { frames = 0; lives = 5; }
 unsigned hud_frames(void) { return frames; }
+void hud_redraw_bar(void) { lastX = -1; }
 void hud_tick(int finished) { if (!finished) frames++; }
 
 static void put(u16 *dst, const u8 *src, int n) { dmaCopy(src, dst, n); }

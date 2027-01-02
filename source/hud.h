@@ -7,4 +7,5 @@ void hud_tick(int finished);
 void hud_death(void);
 void hud_extra_life(void);
 void hud_reset(void);
+void hud_redraw_bar(void);
 unsigned hud_frames(void);

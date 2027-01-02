@@ -39,7 +39,7 @@ typedef struct {
     int safeX[2], safeY[2], safeT;       /* ultimas posiciones seguras (para reaparecer) */
     int fallPose;                        /* tras impulso sin objetivo o boost en el aire: pose de caida */
     int idleT, pushT, lastX;             /* animaciones: reposo largo y empujar */
-    int flipT, spinT, hang, rank;        /* voltereta, impulsor, grua y pose de rango (1..4 = A..D) */
+    int flipT, spinT, hang, rank;        /* voltereta, impulsor, grua y pose de rango (1..5 = D C B A S; -1 esperando) */
     int boostSnd;      /* estado del sonido de boost */
     int trick;         /* 1 = en el salto de acrobacias */
     int trickN, trickWait, trickDone, trickPose, trickBonus;

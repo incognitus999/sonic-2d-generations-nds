@@ -21,7 +21,7 @@ void music_start(void) {}
 
 static int boostChan = -1;
 /* volumen de cada efecto (0-127), en el orden de sfx.h: salto, anillo, resorte, homing, stomp, aterrizaje, boost, boost(bucle), enemigo, dano */
-static const unsigned char sfxVolume[NUM_SFX] = { 100, 62, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100 };
+static const unsigned char sfxVolume[NUM_SFX] = { 100, 62, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 70, 110, 120 };
 
 void audio_init(void) {
     soundEnable();

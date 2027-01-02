@@ -220,7 +220,7 @@ typedef struct { short start, len, loop; } AnimDef;
 enum { A_IDLE, A_WALK, A_RUN, A_FAST, A_JUMP, A_FALL, A_SKID, A_SLIDE, A_CROUCH, A_LOOKUP, A_HURT, A_STOMPF, A_STOMPEND, A_LIGHT,
        A_TRICK, A_TRICK1, A_TRICK2, A_TRICK3,
        A_WAIT, A_PUSH, A_AIRFALL, A_RISE, A_GRIND, A_WOBBLEA, A_WOBBLEB, A_DIE, A_FLIP, A_HANG, A_SPIN,
-       A_RANKA, A_RANKB, A_RANKC, A_RANKD, A_RANKWAIT, A_SHOOM };
+       A_RANKA, A_RANKB, A_RANKC, A_RANKD, A_RANKS, A_RANKWAIT, A_SHOOM };
 #define XA(n) { SPR_NFRAMES + 26 + X_##n##_BASE, X_##n##_LEN, X_##n##_LOOP }
 static const AnimDef animDefs[] = {
     { ANIM_IDLE_START, ANIM_IDLE_LEN, 0 },   { ANIM_WALK_START, ANIM_WALK_LEN, 0 },
@@ -233,7 +233,7 @@ static const AnimDef animDefs[] = {
     /* acrobacias: cuadros 0..25 de trick*.bin, se quedan en la ultima pose */
     { SPR_NFRAMES, 8, 7 }, { SPR_NFRAMES + 8, 11, 10 }, { SPR_NFRAMES + 19, 2, 1 }, { SPR_NFRAMES + 21, 5, 4 },
     XA(WAIT), XA(PUSH), XA(AIRFALL), XA(RISE), XA(GRIND), XA(WOBBLEA), XA(WOBBLEB), XA(DIE), XA(FLIP), XA(HANG),
-    XA(SPIN), XA(RANKA), XA(RANKB), XA(RANKC), XA(RANKD), XA(RANKWAIT), XA(SHOOM)
+    XA(SPIN), XA(RANKA), XA(RANKB), XA(RANKC), XA(RANKD), XA(RANKS), XA(RANKWAIT), XA(SHOOM)
 };
 
 #define SET(n) (a = A_##n, spd = X_##n##_SPD)
@@ -284,7 +284,7 @@ static void animate(Player *p, int dir) {
         a = A_TRICK + p->trickPose; spd = sp3[p->trickPose];
     }
     else if (p->hang) SET(HANG);
-    else if (p->rank && still) { a = A_RANKA + p->rank - 1; spd = X_RANKA_SPD; }
+    else if (p->rank > 0 && still) { a = A_RANKA + p->rank - 1; spd = X_RANKA_SPD; }
     else if (p->rank && p->ground && sp < 256) SET(RANKWAIT);
     else if (p->grind == 1) SET(GRIND);
     else if (p->grind == 2) { spd = 115; a = A_FAST; }

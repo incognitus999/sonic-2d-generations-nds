@@ -28,6 +28,7 @@ static int curFrame = -1;
 static int prevTx = -9999, prevTy = -9999;
 static int oamN;
 #include "hud.h"
+#include "results.h"
 static int camLook = 0;
 static int finished = 0;
 static int dieT = 0;
@@ -219,7 +220,7 @@ static void drawPage(void) {
 static void updatePage(const Player *pl) {
     if (hudPage == 0) {
         /* la pagina 0 se dibuja con graficos (hud_bottom) */
-    } else {
+    } else if (hudPage == 1) {
         iprintf("\x1b[11;0HZoom: %s", zoomNames[scaleIdx]);
         iprintf("\x1b[13;0HAnillos: %2d   Boost: %3d%%  ", pl->rings, pl->gauge >> 8);
         iprintf("\x1b[14;0Hvel: %4d   x: %5d   ", pl->xs >> 4, pl->x >> 8);
@@ -272,22 +273,12 @@ static void drawExtra(const Extra *e, int q, int camx, int camy) {
            -1, false, false, false, false, false);
 }
 
-// ---- resultados al cruzar la meta (puntuacion y rangos del juego original) ----
-static int showResults(int rings) {
-    int cs = (int)((u64)hud_frames() * 100 / 60), secs = cs / 100, bonus = 0;
-    for (int t = secs + 1; t <= 250; t++) bonus += t <= 75 ? 500 : t <= 130 ? 300 : t <= 190 ? 200 : 100;
-    int total = rings * 10 + bonus;
-    char rank = total >= 38000 ? 'A' : total >= 19000 ? 'B' : total >= 7000 ? 'C' : 'D';
-    hudPage = 1;
-    applyPageVideo();
-    iprintf("\x1b[2J\x1b[3;8HACTO COMPLETADO");
-    iprintf("\x1b[6;4HTiempo       %d:%02d.%02d", cs / 6000, (cs / 100) % 60, cs % 100);
-    iprintf("\x1b[8;4HAnillos      %d", rings);
-    iprintf("\x1b[10;4HAnillos rojos %d / 3", g_redRings);
-    iprintf("\x1b[13;4HPuntos       %d", total);
-    iprintf("\x1b[15;4HRANGO        %c", rank);
-    iprintf("\x1b[20;4HSTART: jugar de nuevo");
-    return rank - 'A' + 1;
+// ---- resultados al cruzar la meta (ver results.c) ----
+static int died = 0;                     // sin muertes hay bono perfecto
+static void restoreBottom(void) {
+    dmaCopy(bottom_bg_pal, BG_PALETTE_SUB, 480);
+    dmaCopy(bottom_bg_data, bgGetGfxPtr(7), 256 * 192);
+    hud_redraw_bar();
 }
 
 // tramo que le toca a una posicion (con los cambios en la mitad de las zonas compartidas)
@@ -401,16 +392,17 @@ int main(int argc, char **argv) {
         }
         if (finished) {                                  // en la meta Sonic frena solo
             in = pr = 0;
-            if (d & KEY_START) {
+            if ((d & KEY_START) && results_done()) {
                 finished = 0;
                 player_init(&pl); entities_init(); extras_init(); setpieces_init(); hud_reset();
-                camLook = 0; camSnap(0); hudPage = 0; drawPage();
+                camLook = 0; camSnap(0); hudPage = 0; died = 0;
+                restoreBottom(); drawPage();
                 activateSegment(segFor(NAT_START_X));
             }
             d = 0;
         }
         if (d & KEY_SELECT) { scaleIdx = (scaleIdx + 1) % NUM_SCALES; applyScale(scaleIdx); activateSegment(curSeg); }
-        if (d & KEY_START) warpAhead(&pl);
+        if (!finished && (d & KEY_START)) warpAhead(&pl);
 
         STAGE("fisica");
         if (!pl.dead) {
@@ -421,13 +413,17 @@ int main(int argc, char **argv) {
             setpieces_update(&pl, (lastCamY + 192) * 4 / scales[scaleIdx].q);
         }
         if (!finished && (pl.x >> 8) >= ent_checks[NUM_WAYPOINTS - 1][0] - 24) {
-            finished = 1; sfx_play(SFX_RING); pl.rank = showResults(pl.rings);
+            finished = 1; sfx_play(SFX_RING); hudPage = 2; d &= ~KEY_START;
+            results_start(hud_frames(), pl.rings, g_redRings, !died);
+            pl.rank = -1;
         }
         if (pl.dead && ++dieT < 45) player_die_pose(&pl); // se ve la pose de derrota antes de reaparecer
         else if (pl.dead) {                              // reaparece en una posicion segura reciente
-            dieT = 0; hud_death(); player_respawn(&pl); camLook = 0; camSnap(pl.faceLeft);
+            dieT = 0; died = 1; hud_death(); player_respawn(&pl); camLook = 0; camSnap(pl.faceLeft);
             activateSegment(segFor(pl.x >> 8));
         }
+
+        if (finished) pl.rank = results_update((d & KEY_START) != 0);
 
         STAGE("tramos");
         // ---- cambio / precarga de tramos ----
