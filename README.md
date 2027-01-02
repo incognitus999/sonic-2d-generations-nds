@@ -38,5 +38,5 @@ Icono de la ROM: icon.bmp (32x32, 16 colores). Fondo inferior: assets/bottom_bg.
 Objetos añadidos desde el .gmk (source/extras.c, assets/extras_data.c)
 - Super anillos (+10), 3 anillos rojos, monitores (+10 anillos / vida extra, se rompen atacando)
 - Rampas de salto, postes resorte (la punta lanza mas alto), aros de color, enemigos Crambeat
-- Meta (pantalla de arriba): anillo de meta que frena y se encoge, fundido a blanco y resultados sobre el escenario
-  (tiempo, anillos, puntos, rango D-S; sin morir sube un rango). START salta el conteo y reinicia
+- Meta: anillo de meta que frena y se encoge, fundido a blanco y resultados. Arriba "Results" y el rango (D-S);
+  abajo tiempo, anillos, puntos y records (sin morir sube un rango). START salta el conteo y reinicia

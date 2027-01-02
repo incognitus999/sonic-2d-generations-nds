@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Pantalla de resultados (pantalla de abajo) con los graficos y sonidos del .gmk.
+"""Pantalla de resultados (Results y rango arriba, el resto abajo) con los graficos y sonidos del .gmk.
    Uso (desde la raiz): python3 tools/gen_results.py juego.gmk"""
-import sys
+import sys, re
 from PIL import Image, ImageDraw
 G_ = open('tools/gen_tricks.py').read()
 exec(G_.split('# ---- Sonic:')[0])
@@ -16,16 +16,23 @@ def res(n, f=0):
     ox, oy, fr = sprite(n); return scale(fr[f], ox, oy)
 items = []                           # (nombre, [(imagen, ox, oy)])
 def add(n, l): items.append((n, l))
-add('title', [res('sprite353')]); add('deco', [res('sprite352')]); add('labels', [res('sprite357')])
-add('board', [res('sprite358', i) for i in range(5)])
-add('bar_a', [res('sprite373')]); add('bar_b', [res('sprite372')]); add('bar_c', [res('sprite359')])
-add('badge', [res('sprite356', i) for i in range(7)])
-add('ring', [res('sprite363', i) for i in range(3)])
-add('best', [res('sprite354', i) for i in range(2)])
-add('next', [res('sprite360')]); add('perfect', [res('sprite371')])
+# pantalla de ARRIBA: titulo, adorno y rango (el rango a tamano original)
+add('title', [res('sprite353')]); add('deco', [res('sprite352')])
+def big(n, f=0, K=1.0):
+    ox, oy, fr = sprite(n); return scale(fr[f], ox, oy, K)
+add('badge', [big('sprite356', i) for i in range(7)])
+add('ring', [big('sprite363', i) for i in range(3)])
+# pantalla de ABAJO: todo lo demas, mas grande
+B = 0.85
+bottom = len(items)
+add('labels', [big('sprite357')])          # tamano original: se lee nitido
+add('board', [big('sprite358', i, B) for i in range(5)])
+add('bar_a', [big('sprite373', 0, B)]); add('bar_b', [big('sprite372', 0, B)]); add('bar_c', [big('sprite359', 0, B)])
+add('best', [big('sprite354', i, B) for i in range(2)])
+add('next', [big('sprite360', 0, B)]); add('perfect', [big('sprite371', 0, B)])
 for n, s in (('dtime', 'sprite361'), ('drings', 'sprite362'), ('dscore', 'sprite242_hudfont')):
     fr = sprite(s)[2]
-    add(n, [scale(fr[i], 0, 8, 0.7) for i in range(min(len(fr), 12))])
+    add(n, [scale(fr[i], 0, 8, 1.0) for i in range(min(len(fr), 12))])
 def text(t):
     im = Image.new('RGBA', (len(t)*7+4, 13)); q = ImageDraw.Draw(im); q.fontmode = '1'
     for dx in (0, 1, 2):
@@ -37,24 +44,47 @@ add('score', [text('SCORE')]); add('pts', [text('PT(S)')])
 # anillo de meta a tamano original (se escala segun el zoom)
 gx, gy, gf = sprite('sprGoalRing')
 add('goal', [(f, gx, gy) for f in gf])
-# paleta comun
-pix = [p[:3] for _, l in items for im, _x, _y in l for p in im.getdata() if p[3] > 110]
-s = Image.new('RGB', (len(pix), 1)); s.putdata(pix); P = s.quantize(252, dither=0).getpalette()[:756]   # 253..255: colores fijos de results.c
-cols = [tuple(P[i:i+3]) for i in range(0, len(P), 3)]
-cache = {}
-def idx(p):
-    if p[3] <= 110: return 0
-    c = p[:3]
-    if c not in cache: cache[c] = 1 + min(range(len(cols)), key=lambda k: sum((a-b)**2 for a, b in zip(c, cols[k])))
-    return cache[c]
+# dos paletas: arriba (color directo) y abajo (8 bits, compartida con el fondo)
+def words(txt, name):
+    return [int(v, 0) for v in re.search(name + r'\[\d*\][^{=]*=\s*\{([^}]*)\}', txt).group(1).split(',') if v.strip()]
+bsrc = open('assets/bottom_bg.c').read()
+bpal = words(bsrc, 'bottom_bg_pal'); bdat = words(bsrc, 'bottom_bg_data')
+if len(bdat) < 49152: bdat = list(b''.join(v.to_bytes(4 if max(bdat) > 65535 else 2, 'little') for v in bdat))
+bg = [((c & 31) << 3, (c >> 5 & 31) << 3, (c >> 10 & 31) << 3, 255) for c in (bpal[i] for i in bdat[:49152])]
+white = bg[100 * 256 + 128]
+for y in range(24, 130):                  # se quita la barra de progreso: queda el panel blanco limpio
+    for x in range(256):
+        if 32 <= y < 112 or (y < 32 and 90 <= x < 170): bg[y * 256 + x] = white
+def palette(px):
+    s = Image.new('RGB', (len(px), 1)); s.putdata(px); P = s.quantize(252, dither=0).getpalette()[:756]
+    cols = [tuple(P[i:i+3]) for i in range(0, len(P), 3)]   # 253..255: colores fijos de results.c
+    return cols + [(0, 0, 0)] * (252 - len(cols))
+def opaque(l): return [p[:3] for _, v in l for im, _x, _y in v for p in im.getdata() if p[3] > 110]
+tops = [it for i, it in enumerate(items) if i < bottom or it[0] == 'goal']
+lows = [it for it in items if it not in tops]
+Pt = palette(opaque(tops)); Pb = palette(opaque(lows) * 3 + [p[:3] for p in bg])
+def indexer(cols):
+    cache = {}
+    def f(p):
+        if p[3] <= 110: return 0
+        c = p[:3]
+        if c not in cache: cache[c] = 1 + min(range(252), key=lambda k: sum((a-b)**2 for a, b in zip(c, cols[k])))
+        return cache[c]
+    return f
+it_, ib_ = indexer(Pt), indexer(Pb)
+def arr(v): return ','.join(map(str, v))
+fixed = [rgb15((24, 96, 216)) | 0x8000, rgb15((8, 16, 64)) | 0x8000, 0xFFFF]      # 253 azul, 254 borde, 255 blanco
 c = '/* generado por tools/gen_results.py */\n#include "results_data.h"\n'
 h = '#pragma once\ntypedef struct { short w, h, ox, oy; const unsigned char *px; } RImg;\n'
-c += 'const unsigned short res_pal[256] = {%s};\n' % ','.join(str(rgb15(x) | 0x8000) for x in [(0, 0, 0)] + cols)
-h += 'extern const unsigned short res_pal[256];\n'
-for n, l in items:
+c += 'const unsigned short res_pal[256] = {%s};\n' % arr([rgb15(x) | 0x8000 for x in [(0, 0, 0)] + Pt] + fixed)
+c += 'const unsigned short res_subpal[256] __attribute__((aligned(4))) = {%s};\n' % arr([rgb15(white) | 0x8000] + [rgb15(x) | 0x8000 for x in Pb] + fixed)
+c += 'const unsigned char res_subbg[49152] __attribute__((aligned(4))) = {%s};\n' % arr(ib_(p) for p in bg)
+h += 'extern const unsigned short res_pal[256], res_subpal[256];\nextern const unsigned char res_subbg[49152];\n'
+for it in items:
+    n, l = it; f = it_ if it in tops else ib_
     rows = []
     for i, (im, ox, oy) in enumerate(l):
-        c += 'static const unsigned char %s_%d[] = {%s};\n' % (n, i, ','.join(str(idx(p)) for p in im.getdata()))
+        c += 'static const unsigned char %s_%d[] = {%s};\n' % (n, i, arr(f(p) for p in im.getdata()))
         rows.append('{%d,%d,%d,%d,%s_%d}' % (im.width, im.height, ox, oy, n, i))
     c += 'const RImg res_%s[%d] = {%s};\n' % (n, len(l), ','.join(rows)); h += 'extern const RImg res_%s[%d];\n' % (n, len(l))
     print(n, len(l), l[0][0].size)

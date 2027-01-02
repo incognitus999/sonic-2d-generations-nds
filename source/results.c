@@ -1,10 +1,13 @@
-// Meta y resultados como en el fan game, rediseñados para la pantalla de ARRIBA:
-// se componen en RAM y se copian a una capa BG3 transparente sobre el nivel.
+// Meta y resultados como en el fan game, repartidos en las dos pantallas.
+// ARRIBA: "Results", adorno y rango (capa BG3 transparente sobre el nivel). ABAJO: todo lo demas.
 #include <nds.h>
 #include <string.h>
 #include "results.h"
 #include "results_data.h"
 #include "sfx.h"
+
+extern const unsigned short bottom_bg_pal[240];
+extern const unsigned char bottom_bg_data[];
 
 // umbrales de Green Hill Modern (sala RoomGHZModern del .gmk)
 #define ASCORE 38000
@@ -15,7 +18,10 @@
 #define CTIME 190
 #define MAXTIME 250
 
-static u8 fb[256 * 192] __attribute__((aligned(32)));
+static u8 fbTop[256 * 192] __attribute__((aligned(32)));
+static u8 fbLow[256 * 192] __attribute__((aligned(32)));
+static u8 *fb = fbTop;                     /* lienzo en el que se dibuja */
+static int subBg, lowShown, lowDirty;
 static u16 out[256 * 192] __attribute__((aligned(32)));
 static int bg3, dirty;
 static int phase, t, tick, goalCs, ringsLeft, ringsShown, total, bonusSecs, timeCs, rank, perfect, grow;
@@ -69,71 +75,93 @@ static void box(int x, int y, int w, int h, u8 c) {
 }
 static int rankFor(int s) { return s >= ASCORE ? 4 : s >= BSCORE ? 3 : s >= CSCORE ? 2 : 1; }
 
-/* disposicion (pixeles de la DS): Sonic queda libre abajo a la izquierda */
-#define LX 84                       /* columna central */
-#define LY 6
-static void draw(void) {
-    memset(fb, 0, sizeof fb);
-    int sc = phase == 0 ? t * 256 / 12 : 256;
-    if (sc > 256) sc = 256;
-    int slide = (256 - sc) / 2;     /* la interfaz entra desde los lados */
+/* arriba: Sonic queda libre abajo a la izquierda y el rango a la derecha */
+#define RX 188
+#define RY 112
+static void drawTop(int slide) {
+    fb = fbTop;
+    memset(fbTop, 0, sizeof fbTop);
     blit(res_title, -slide, 0, 256);
     blit(res_deco, 256 + slide, 48, 256);
+    if (phase >= 4) {
+        blit(&res_badge[0], RX, RY, grow);
+        blit(&res_ring[(tick / 7) % 3], RX, RY, 256);
+        blit(&res_badge[rank], RX, RY, 512 - grow);
+        blit(&res_badge[6], RX, RY, grow);
+    }
+}
+/* abajo: tiempo, anillos, puntos, records, bono y cuanto falta */
+#define LX 30
+#define LY 11
+#define BY 80                              /* tablero de puntos */
+static void drawBottom(int slide) {
+    const int BX = 55;                     /* borde izquierdo del tablero */
+    fb = fbLow;
+    memcpy(fbLow, res_subbg, sizeof fbLow);
     blit(res_labels, LX + slide, LY, 256);
-    blit(&res_board[rankFor(total)], LX + 1 - slide, LY + 46, 256);
-    if (sc < 256) return;
+    blit(&res_board[rankFor(total)], BX - slide, BY, 256);
+    if (slide) return;
     const RImg *bars[3] = { res_bar_c, res_bar_b, res_bar_a };
     const int thr[3] = { CSCORE, BSCORE, ASCORE };
     for (int i = 2; i >= 0; i--) {
         RImg b = bars[i][0];
         int w = total >= thr[i] ? b.w : b.w * total / thr[i];
         for (int j = 0; j < b.h; j++)
-            for (int x = 0; x < w; x++) { u8 c = b.px[j * b.w + x]; if (c) fb[(LY + 60 + j) * 256 + LX + 7 + x] = c; }
+            for (int x = 0; x < w; x++) { u8 c = b.px[j * b.w + x]; if (c) fb[(BY + 20 + j) * 256 + BX + 9 + x] = c; }
     }
-    timeText(LX + 44, LY + 10, timeCs);
-    digits(res_drings, LX + 44, LY + 34, ringsShown, 3);
-    digits(res_dscore, LX + 30, LY + 69, total, 6);
+    timeText(LX + 73, LY + 17, timeCs);
+    digits(res_drings, LX + 73, LY + 57, ringsShown, 3);
+    digits(res_dscore, BX + 41, BY + 32, total, 6);
     int blink = (tick / 19) & 1;
     if (phase >= 4) {
-        blit(&res_badge[0], 206, 92, grow);
-        blit(&res_ring[(tick / 7) % 3], 206, 92, 256);
-        blit(&res_badge[rank], 206, 92, 512 - grow);
-        blit(&res_badge[6], 206, 92, grow);
-        if (newTime) blit(&res_best[blink], 196, LY + 9, 256);
-        if (newRings) blit(&res_best[blink], 196, LY + 33, 256);
-        if (newTotal) blit(&res_best[blink], 58, LY + 72, 256);
-        if (rank < 5 && perfect && goalCs > ATIME * 100 && phase >= 6) {   /* cuanto falto */
-            blit(res_next, 104, 106, 256);
-            timeText(134, 127, goalCs - ATIME * 100);
-        }
+        if (newTime) blit(&res_best[blink], 232, LY + 17, 256);
+        if (newRings) blit(&res_best[blink], 232, LY + 57, 256);
+        if (newTotal) blit(&res_best[blink], BX - 20, BY + 32, 256);
     }
-    if (phase == 5 && perfect) blit(res_perfect, 132, 70, 256);
+    if (phase == 5 && perfect) blit(res_perfect, 128, 158, 256);
     if (phase == 6 && perfect && t < 200) {           /* puntos ganados */
-        box(66, 48, 132, 42, 253);
-        box(68, 50, 128, 38, 255);
-        blit(res_score, 74, 56, 256);
-        digits(res_dscore, 114, 62, total, 6);
-        for (int i = -3; i <= 3; i++) fb[78 * 256 + 104 + i] = fb[(78 + i) * 256 + 104] = 253;
-        digits(res_dscore, 114, 78, total / 100, 4);
-        blit(res_pts, 154, 73, 256);
+        box(60, 134, 136, 44, 253);
+        box(62, 136, 132, 40, 255);
+        blit(res_score, 68, 142, 256);
+        digits(res_dscore, 110, 147, total, 6);
+        for (int i = -3; i <= 3; i++) fb[165 * 256 + 100 + i] = fb[(165 + i) * 256 + 100] = 253;
+        digits(res_dscore, 110, 165, total / 100, 4);
+        blit(res_pts, 164, 160, 256);
+    } else if (phase == 6 && rank < 5 && perfect && goalCs > ATIME * 100) {   /* cuanto falto */
+        blit(res_next, 60, 133, 256);
+        timeText(102, 162, goalCs - ATIME * 100);
     }
-    if (phase == 6) blit(res_hint, (256 - res_hint[0].w) / 2, 178, 256);
+    if (phase == 6) blit(res_hint, (256 - res_hint[0].w) / 2, 179, 256);
+}
+static void draw(void) {
+    int sc = phase == 0 ? t * 256 / 12 : 256;
+    if (sc > 256) sc = 256;
+    int slide = (256 - sc) / 2;     /* la interfaz entra desde los lados */
+    drawTop(slide);
+    drawBottom(slide);
+    DC_FlushRange(fbLow, sizeof fbLow);
+    lowDirty = 1;
 }
 /* pasa el dibujo de 8 bits a color directo (0 = transparente) */
 static void convert(void) {
     for (int i = 0; i < 256 * 192; i++) {
-        u8 c = fb[i];
-        out[i] = !c ? 0 : c == 255 ? 0xFFFF : c == 254 ? (RGB15(1, 2, 8) | 0x8000) : c == 253 ? (RGB15(3, 12, 27) | 0x8000) : res_pal[c];
+        u8 c = fbTop[i];
+        out[i] = !c ? 0 : res_pal[c];
     }
     DC_FlushRange(out, sizeof out);
     dirty = 1;
 }
 void results_present(void) {
+    if (lowDirty) {                                   /* pantalla de abajo (8 bits) */
+        dmaCopy(fbLow, bgGetGfxPtr(subBg), sizeof fbLow);
+        lowDirty = 0;
+    }
     if (!dirty) return;
     dmaCopy(out, bgGetGfxPtr(bg3), sizeof out);
     dirty = 0;
 }
-void results_init(void) {
+void results_init(int bottomBg) {
+    subBg = bottomBg;
     vramSetBankD(VRAM_D_MAIN_BG_0x06040000);
     bg3 = bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 16, 0);
     bgSetPriority(bg3, 0);
@@ -143,10 +171,16 @@ void results_init(void) {
 void results_hide(void) {
     bgHide(bg3);
     dmaFillWords(0, bgGetGfxPtr(bg3), 256 * 192 * 2);
-    dirty = 0;
+    dirty = lowDirty = 0;
+    if (lowShown) {                                   /* devolver el fondo del nivel a la pantalla de abajo */
+        dmaCopy(bottom_bg_pal, BG_PALETTE_SUB, 480);
+        dmaCopy(bottom_bg_data, bgGetGfxPtr(subBg), 256 * 192);
+        lowShown = 0;
+    }
 }
 void results_goal(int x, int y, int q, int frame, int size, int burst) {
-    memset(fb, 0, sizeof fb);
+    fb = fbTop;
+    memset(fbTop, 0, sizeof fbTop);
     if (size > 8) blit(&res_goal[frame % 10], x, y, q * size / 4);
     if (burst >= 0 && burst < 24) {          /* 8 destellos que salen del anillo */
         static const signed char dir[8][2] = { {16,0}, {11,11}, {0,16}, {-11,11}, {-16,0}, {-11,-11}, {0,-16}, {11,-11} };
@@ -174,6 +208,10 @@ void results_start(int frames, int rings, int redRings, int isPerfect) {
     go(0);
     draw();
     convert();
+    videoSetModeSub(MODE_5_2D | DISPLAY_BG3_ACTIVE);  /* sin consola ni sprites */
+    dmaCopy(res_subpal, BG_PALETTE_SUB, 512);
+    lowShown = 1;
+    results_present();
     bgShow(bg3);
 }
 static void countRing(void) { ringsLeft--; ringsShown++; total += 10; }

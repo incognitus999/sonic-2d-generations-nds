@@ -1,6 +1,6 @@
 #pragma once
-/* Meta y resultados: todo en la pantalla de arriba (capa BG3 en color directo). */
-void results_init(void);
+/* Meta y resultados: "Results" y el rango arriba; lo demas abajo. */
+void results_init(int bottomBg);   /* capa de fondo de la pantalla inferior */
 void results_hide(void);
 /* anillo de meta: centro en pantalla, zoom en cuartos, cuadro 0..9, tamano 8.8, t = cuadros desde que se detuvo (-1 = girando) */
 void results_goal(int x, int y, int q, int frame, int size, int burst);

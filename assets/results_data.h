@@ -1,15 +1,16 @@
 #pragma once
 typedef struct { short w, h, ox, oy; const unsigned char *px; } RImg;
-extern const unsigned short res_pal[256];
+extern const unsigned short res_pal[256], res_subpal[256];
+extern const unsigned char res_subbg[49152];
 extern const RImg res_title[1];
 extern const RImg res_deco[1];
+extern const RImg res_badge[7];
+extern const RImg res_ring[3];
 extern const RImg res_labels[1];
 extern const RImg res_board[5];
 extern const RImg res_bar_a[1];
 extern const RImg res_bar_b[1];
 extern const RImg res_bar_c[1];
-extern const RImg res_badge[7];
-extern const RImg res_ring[3];
 extern const RImg res_best[2];
 extern const RImg res_next[1];
 extern const RImg res_perfect[1];

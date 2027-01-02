@@ -80,6 +80,7 @@ static void camFollow(int faceLeft, int still) {
 
 // ---- pantalla inferior: pagina 0 = progreso del nivel, pagina 1 = controles e informacion (resultados) ----
 static int hudPage = 0;
+static int subBgId;                       // fondo bitmap de la pantalla inferior
 static u16 consolePalSaved[16];
 #define HUD_TEXT_COLOR RGB15(1, 2, 9)      // texto oscuro sobre el fondo claro de la pagina 0
 static const char *zoomNames[3] = { "100% (tamano real)", "75% (intermedio)  ", "50% (mitad)       " };
@@ -312,7 +313,7 @@ int main(int argc, char **argv) {
         int subBg;
         for (int i = 0; i < 16; i++) consolePalSaved[i] = BG_PALETTE_SUB[240 + i];
         videoSetModeSub(MODE_5_2D | DISPLAY_BG0_ACTIVE | DISPLAY_BG3_ACTIVE);
-        subBg = bgInitSub(3, BgType_Bmp8, BgSize_B8_256x256, 4, 0);
+        subBg = subBgId = bgInitSub(3, BgType_Bmp8, BgSize_B8_256x256, 4, 0);
         dmaCopy(bottom_bg_pal, BG_PALETTE_SUB, 480);                 // entradas 0..239 (240..255 son de la consola)
         dmaCopy(bottom_bg_data, bgGetGfxPtr(subBg), 256 * 192);
     }
@@ -330,7 +331,7 @@ int main(int argc, char **argv) {
         mapPtr[L] = (u16 *)bgGetMapPtr(bgId[L]);
         bgSetPriority(bgId[L], 1);          // la capa 3 (meta y resultados) queda delante
     }
-    results_init();
+    results_init(subBgId);
 
     STEP("3 fondos");
     oamInit(&oamMain, SpriteMapping_1D_128, true);   /* paso de 128 bytes (bancos E y G), paletas extendidas */
@@ -441,7 +442,7 @@ int main(int argc, char **argv) {
         if (finished && finished < 3) {
             if (++goalT == GOAL_SPIN) { sfx_goal_loop(0); sfx_play(SFX_GOALRING); }
             if (goalT == GOAL_WHITE) { finished = 2; music_stop(); musicOn = 0; }
-            if (goalT >= GOAL_WHITE) setBrightness(1, (goalT - GOAL_WHITE) * 16 / FLASH_UP);
+            if (goalT >= GOAL_WHITE) setBrightness(3, (goalT - GOAL_WHITE) * 16 / FLASH_UP);
             if (goalT == GOAL_WHITE + FLASH_UP) {            // todo blanco: se cambia la escena sin que se note
                 finished = 3; goalT = 0;
                 results_hide();
@@ -454,7 +455,7 @@ int main(int argc, char **argv) {
                 pl.rank = -1;
             }
         } else if (finished == 3) {
-            if (goalT <= FLASH_DOWN) { setBrightness(1, 16 - goalT * 16 / FLASH_DOWN); goalT++; }
+            if (goalT <= FLASH_DOWN) { setBrightness(3, 16 - goalT * 16 / FLASH_DOWN); goalT++; }
             pl.rank = results_update(resStart);     // la interfaz entra mientras se apaga el destello
         }
 
@@ -595,7 +596,7 @@ int main(int argc, char **argv) {
                 oamN = hud_draw(1, pl.rings, pl.gauge, pl.boost);
                 oamN = trick_draw(oamN, &pl);
             }
-            hud_bottom(hudPage == 0, pct);
+            if (finished != 3) hud_bottom(hudPage == 0, pct);   // en resultados la pantalla de abajo es de results.c
         }
         if (pl.boost || pl.grind == 3) {   // aura del boost (o de la subida por riel), detras de Sonic
             const SprGroup *g = &s->g[G_AURA];
