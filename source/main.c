@@ -36,7 +36,7 @@ static int finished = 0;
 #define GOAL_WHITE  132     // el anillo queda quieto un instante y empieza el destello
 #define FLASH_UP    20      // destello medido en el video: sube en 0,33 s...
 #define FLASH_DOWN  24      // ...y baja en 0,40 s, sin pausa en blanco
-#define RES_ZOOM    1       // los resultados se ven al 75%
+#define RES_ZOOM    0       // los resultados se ven al 100% (Sonic a tamano real)
 static int goalT = 0, goalAng = 0, playZoom = 0, musicOn = 1;
 static int dieT = 0;
 
@@ -514,7 +514,7 @@ int main(int argc, char **argv) {
                 if (tx > s->w - 256) tx = s->w - 256;
                 lockX += (tx - lockX) / 8; camx = lockX;
             } else {
-                camx = (((gx - 8) * q) >> 2) - 128;
+                camx = (((gx - 88) * q) >> 2) - 64;              // Sonic queda en la columna 64
                 camy = (((gy + 22 + NAT_FOOT) * q) >> 2) - 166;  // el suelo queda en la fila 166
                 if (camx > s->w - 256) camx = s->w - 256;
                 if (camy > s->h - 192) camy = s->h - 192;

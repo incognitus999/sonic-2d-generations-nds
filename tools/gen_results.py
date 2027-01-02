@@ -60,7 +60,10 @@ def palette(px):
     cols = [tuple(P[i:i+3]) for i in range(0, len(P), 3)]   # 253..255: colores fijos de results.c
     return cols + [(0, 0, 0)] * (252 - len(cols))
 def opaque(l): return [p[:3] for _, v in l for im, _x, _y in v for p in im.getdata() if p[3] > 110]
-tops = [it for i, it in enumerate(items) if i < bottom or it[0] == 'goal']
+# el bono perfecto se dibuja arriba: necesita copias con la paleta de arriba
+for n, src in (('tperfect', 'perfect'), ('tscore', 'score'), ('tpts', 'pts'), ('tdigits', 'dscore')):
+    add(n, dict(items)[src])
+tops = [it for i, it in enumerate(items) if i < bottom or it[0] in ('goal', 'tperfect', 'tscore', 'tpts', 'tdigits')]
 lows = [it for it in items if it not in tops]
 Pt = palette(opaque(tops)); Pb = palette(opaque(lows) * 3 + [p[:3] for p in bg])
 def indexer(cols):

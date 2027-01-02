@@ -21,3 +21,7 @@ extern const RImg res_hint[1];
 extern const RImg res_score[1];
 extern const RImg res_pts[1];
 extern const RImg res_goal[10];
+extern const RImg res_tperfect[1];
+extern const RImg res_tscore[1];
+extern const RImg res_tpts[1];
+extern const RImg res_tdigits[12];

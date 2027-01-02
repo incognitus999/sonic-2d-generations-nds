@@ -89,6 +89,16 @@ static void drawTop(int slide) {
         blit(&res_badge[rank], RX, RY, 512 - grow);
         blit(&res_badge[6], RX, RY, grow);
     }
+    if (phase == 5 && perfect) blit(res_tperfect, 119, 60, 256);
+    if (phase == 6 && perfect && t < 200) {           /* puntos ganados por el bono perfecto */
+        box(51, 39, 136, 44, 253);
+        box(53, 41, 132, 40, 255);
+        blit(res_tscore, 59, 47, 256);
+        digits(res_tdigits, 101, 52, total, 6);
+        for (int i = -3; i <= 3; i++) fb[70 * 256 + 91 + i] = fb[(70 + i) * 256 + 91] = 253;
+        digits(res_tdigits, 101, 70, total / 100, 4);
+        blit(res_tpts, 155, 65, 256);
+    }
 }
 /* abajo: tiempo, anillos, puntos, records, bono y cuanto falta */
 #define LX 30
@@ -118,16 +128,7 @@ static void drawBottom(int slide) {
         if (newRings) blit(&res_best[blink], 232, LY + 57, 256);
         if (newTotal) blit(&res_best[blink], BX - 20, BY + 32, 256);
     }
-    if (phase == 5 && perfect) blit(res_perfect, 128, 158, 256);
-    if (phase == 6 && perfect && t < 200) {           /* puntos ganados */
-        box(60, 134, 136, 44, 253);
-        box(62, 136, 132, 40, 255);
-        blit(res_score, 68, 142, 256);
-        digits(res_dscore, 110, 147, total, 6);
-        for (int i = -3; i <= 3; i++) fb[165 * 256 + 100 + i] = fb[(165 + i) * 256 + 100] = 253;
-        digits(res_dscore, 110, 165, total / 100, 4);
-        blit(res_pts, 164, 160, 256);
-    } else if (phase == 6 && rank < 5 && perfect && goalCs > ATIME * 100) {   /* cuanto falto */
+    if (phase == 6 && rank < 5 && perfect && goalCs > ATIME * 100) {   /* cuanto falto */
         blit(res_next, 60, 133, 256);
         timeText(102, 162, goalCs - ATIME * 100);
     }
