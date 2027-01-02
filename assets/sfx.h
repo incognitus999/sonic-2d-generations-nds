@@ -17,8 +17,13 @@ typedef struct { const unsigned char *data; int size, freq, loop; } SfxInfo;
 #define SFX_RESCOUNT 13
 #define SFX_RESTOTAL 14
 #define SFX_PERFECT 15
-#define NUM_SFX 16
+#define SFX_GOALLOOP 16
+#define SFX_GOALRING 17
+#define NUM_SFX 18
 extern const SfxInfo sfx_table[NUM_SFX];
 void sfx_play(int id);          /* implementado en audio.c (DS) o en el simulador */
 void sfx_boost_loop(int on);
+void sfx_goal_loop(int on);
+void music_start(void);
+void music_stop(void);
 #endif

@@ -1,4 +1,5 @@
-// Pantalla de resultados como la del fan game: se compone en RAM y se copia al fondo de abajo.
+// Meta y resultados como en el fan game, rediseñados para la pantalla de ARRIBA:
+// se componen en RAM y se copian a una capa BG3 transparente sobre el nivel.
 #include <nds.h>
 #include <string.h>
 #include "results.h"
@@ -13,10 +14,10 @@
 #define BTIME 130
 #define CTIME 190
 #define MAXTIME 250
-#define K(v) ((v) * 8 / 15)          /* 480 -> 256 */
-#define Y(v) (K(v) + 23)
 
 static u8 fb[256 * 192] __attribute__((aligned(32)));
+static u16 out[256 * 192] __attribute__((aligned(32)));
+static int bg3, dirty;
 static int phase, t, tick, goalCs, ringsLeft, ringsShown, total, bonusSecs, timeCs, rank, perfect, grow;
 static int bestTotal, bestRings, bestCs = 1 << 30, newTotal, newRings, newTime;
 
@@ -39,31 +40,47 @@ static void blit(const RImg *m, int x, int y, int sc) {
 static void digits(const RImg *f, int x, int y, int v, int n) {
     int d[8];
     for (int i = n - 1; i >= 0; i--) { d[i] = v % 10; v /= 10; }
-    for (int i = 0; i < n; i++) { blit(&f[d[i]], x, y, 256); x += f[d[i]].w + 1; }
+    for (int i = 0; i < n; i++) { blit(&f[d[i]], x, y, 256); x += f[d[i]].w; }
 }
 // m:ss y centesimas (la coma del original se dibuja con puntos)
+static void dot(int x, int y) {
+    for (int j = -1; j < 3; j++)
+        for (int i = -1; i < 3; i++) fb[(y + j) * 256 + x + i] = (i >= 0 && i < 2 && j >= 0 && j < 2) ? 255 : 254;
+}
 static void timeText(int x, int y, int cs) {
     int v[3] = { cs / 6000 % 10, cs / 100 % 60, cs % 100 };
     for (int p = 0; p < 3; p++) {
         int n = p ? 2 : 1;
         digits(res_dtime, x, y, v[p], n);
-        x += n * (res_dtime[0].w + 1);
+        x += n * res_dtime[0].w;
         if (p < 2) {
-            for (int k = 0; k < 2; k++) { int py = y + (p ? 5 + k * 2 : 2 + k * 4); fb[py * 256 + x] = fb[py * 256 + x + 1] = 1; }
-            x += 4;
+            if (p == 0) dot(x + 1, y - 2);
+            dot(x + 1, y + 2);
+            x += 5;
         }
     }
 }
+static void box(int x, int y, int w, int h, u8 c) {
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++) {
+            if ((i < 2 || i >= w - 2) && (j < 2 || j >= h - 2) && !((i == 1 || i == w - 2) && (j == 1 || j == h - 2))) continue;
+            fb[(y + j) * 256 + x + i] = c;
+        }
+}
 static int rankFor(int s) { return s >= ASCORE ? 4 : s >= BSCORE ? 3 : s >= CSCORE ? 2 : 1; }
 
+/* disposicion (pixeles de la DS): Sonic queda libre abajo a la izquierda */
+#define LX 84                       /* columna central */
+#define LY 6
 static void draw(void) {
-    memcpy(fb, res_bg[0].px, sizeof fb);
+    memset(fb, 0, sizeof fb);
     int sc = phase == 0 ? t * 256 / 12 : 256;
     if (sc > 256) sc = 256;
-    blit(res_title, 0, Y(0), sc);
-    blit(res_deco, K(480), Y(76), sc);
-    blit(res_labels, K(204), Y(18), sc);
-    blit(&res_board[rankFor(total)], K(206), Y(93), sc);
+    int slide = (256 - sc) / 2;     /* la interfaz entra desde los lados */
+    blit(res_title, -slide, 0, 256);
+    blit(res_deco, 256 + slide, 48, 256);
+    blit(res_labels, LX + slide, LY, 256);
+    blit(&res_board[rankFor(total)], LX + 1 - slide, LY + 46, 256);
     if (sc < 256) return;
     const RImg *bars[3] = { res_bar_c, res_bar_b, res_bar_a };
     const int thr[3] = { CSCORE, BSCORE, ASCORE };
@@ -71,32 +88,79 @@ static void draw(void) {
         RImg b = bars[i][0];
         int w = total >= thr[i] ? b.w : b.w * total / thr[i];
         for (int j = 0; j < b.h; j++)
-            for (int x = 0; x < w; x++) { u8 c = b.px[j * b.w + x]; if (c) fb[(Y(116) + j) * 256 + K(215) + x] = c; }
+            for (int x = 0; x < w; x++) { u8 c = b.px[j * b.w + x]; if (c) fb[(LY + 60 + j) * 256 + LX + 7 + x] = c; }
     }
-    timeText(K(272), Y(35), timeCs);
-    digits(res_drings, K(272), Y(75), ringsShown, 3);
-    digits(res_dscore, K(252), Y(131), total, 6);
+    timeText(LX + 44, LY + 10, timeCs);
+    digits(res_drings, LX + 44, LY + 34, ringsShown, 3);
+    digits(res_dscore, LX + 30, LY + 69, total, 6);
     int blink = (tick / 19) & 1;
     if (phase >= 4) {
-        if (rank < 5 && perfect && goalCs > ATIME * 100 && phase >= 5) {   /* cuanto falto */
-            blit(res_next, K(239), Y(167), 256);
-            timeText(K(289), Y(202), goalCs - ATIME * 100);
+        blit(&res_badge[0], 206, 92, grow);
+        blit(&res_ring[(tick / 7) % 3], 206, 92, 256);
+        blit(&res_badge[rank], 206, 92, 512 - grow);
+        blit(&res_badge[6], 206, 92, grow);
+        if (newTime) blit(&res_best[blink], 196, LY + 9, 256);
+        if (newRings) blit(&res_best[blink], 196, LY + 33, 256);
+        if (newTotal) blit(&res_best[blink], 58, LY + 72, 256);
+        if (rank < 5 && perfect && goalCs > ATIME * 100 && phase >= 6) {   /* cuanto falto */
+            blit(res_next, 104, 106, 256);
+            timeText(134, 127, goalCs - ATIME * 100);
         }
-        blit(&res_badge[0], K(371), Y(148), grow);
-        blit(&res_ring[(tick / 7) % 3], K(371), Y(148), 256);
-        blit(&res_badge[rank], K(371), Y(148), 512 - grow);
-        blit(&res_badge[6], K(371), Y(148), grow);
-        if (newTime) blit(&res_best[blink], K(190), Y(30), 256);
-        if (newRings) blit(&res_best[blink], K(190), Y(70), 256);
-        if (newTotal) blit(&res_best[blink], K(190), Y(121), 256);
     }
-    if (phase == 5 && perfect) blit(res_perfect, 129, 96, 256);
-    if (phase == 6) blit(res_hint, (256 - res_hint[0].w) / 2, 176, 256);
+    if (phase == 5 && perfect) blit(res_perfect, 132, 70, 256);
+    if (phase == 6 && perfect && t < 200) {           /* puntos ganados */
+        box(66, 48, 132, 42, 253);
+        box(68, 50, 128, 38, 255);
+        blit(res_score, 74, 56, 256);
+        digits(res_dscore, 114, 62, total, 6);
+        for (int i = -3; i <= 3; i++) fb[78 * 256 + 104 + i] = fb[(78 + i) * 256 + 104] = 253;
+        digits(res_dscore, 114, 78, total / 100, 4);
+        blit(res_pts, 154, 73, 256);
+    }
+    if (phase == 6) blit(res_hint, (256 - res_hint[0].w) / 2, 178, 256);
 }
-static void show(void) {
-    DC_FlushRange(fb, sizeof fb);
-    swiWaitForVBlank();
-    dmaCopy(fb, bgGetGfxPtr(7), sizeof fb);
+/* pasa el dibujo de 8 bits a color directo (0 = transparente) */
+static void convert(void) {
+    for (int i = 0; i < 256 * 192; i++) {
+        u8 c = fb[i];
+        out[i] = !c ? 0 : c == 255 ? 0xFFFF : c == 254 ? (RGB15(1, 2, 8) | 0x8000) : c == 253 ? (RGB15(3, 12, 27) | 0x8000) : res_pal[c];
+    }
+    DC_FlushRange(out, sizeof out);
+    dirty = 1;
+}
+void results_present(void) {
+    if (!dirty) return;
+    dmaCopy(out, bgGetGfxPtr(bg3), sizeof out);
+    dirty = 0;
+}
+void results_init(void) {
+    vramSetBankD(VRAM_D_MAIN_BG_0x06040000);
+    bg3 = bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 16, 0);
+    bgSetPriority(bg3, 0);
+    dmaFillWords(0, bgGetGfxPtr(bg3), 256 * 256 * 2);
+    bgHide(bg3);
+}
+void results_hide(void) {
+    bgHide(bg3);
+    dmaFillWords(0, bgGetGfxPtr(bg3), 256 * 192 * 2);
+    dirty = 0;
+}
+void results_goal(int x, int y, int q, int frame, int size, int burst) {
+    memset(fb, 0, sizeof fb);
+    if (size > 8) blit(&res_goal[frame % 10], x, y, q * size / 4);
+    if (burst >= 0 && burst < 24) {          /* 8 destellos que salen del anillo */
+        static const signed char dir[8][2] = { {16,0}, {11,11}, {0,16}, {-11,11}, {-16,0}, {-11,-11}, {0,-16}, {11,-11} };
+        int r = (burst * (48 - burst)) / 12;
+        for (int k = 0; k < 8; k++) {
+            int px = x + dir[k][0] * r * q / 64, py = y + dir[k][1] * r * q / 64, n = 3 - burst / 10;
+            for (int i = -n; i <= n; i++) {
+                if (px + i >= 0 && px + i < 256 && py >= 0 && py < 192) fb[py * 256 + px + i] = 255;
+                if (px >= 0 && px < 256 && py + i >= 0 && py + i < 192) fb[(py + i) * 256 + px] = 255;
+            }
+        }
+    }
+    convert();
+    bgShow(bg3);
 }
 static void go(int p) { phase = p; t = 0; }
 
@@ -106,10 +170,11 @@ void results_start(int frames, int rings, int redRings, int isPerfect) {
     ringsLeft = rings; ringsShown = total = tick = timeCs = rank = grow = 0;
     newTotal = newRings = newTime = 0;
     bonusSecs = goalCs / 100; perfect = isPerfect;
+    timeCs = 59999;                          /* 9:59.99 mientras se cuentan los anillos */
     go(0);
-    videoSetModeSub(MODE_5_2D | DISPLAY_BG3_ACTIVE);
-    dmaFillWords(0, bgGetGfxPtr(7), 256 * 192);
-    dmaCopy(res_pal, BG_PALETTE_SUB, 512);
+    draw();
+    convert();
+    bgShow(bg3);
 }
 static void countRing(void) { ringsLeft--; ringsShown++; total += 10; }
 static void countSec(void) {
@@ -137,12 +202,13 @@ int results_update(int skip) {
     case 0: if (t >= 50) go(1); break;
     case 1:                                        /* anillos: uno por cuadro */
         if (ringsLeft > 0) { countRing(); if (!(tick & 3)) sfx_play(SFX_RESCOUNT); }
-        else { timeCs = MAXTIME * 100; go(2); }
+        else go(2);
         break;
     case 2:                                        /* bonus de tiempo: el reloj baja hasta tu marca */
         if (t < 10) break;
         if (bonusSecs < MAXTIME) {
             countSec();
+            if (timeCs > MAXTIME * 100) timeCs = MAXTIME * 100;
             if (timeCs > goalCs) timeCs -= timeCs / 70;
             if (timeCs < goalCs) timeCs = goalCs;
             if (!(tick & 3)) sfx_play(SFX_RESCOUNT);
@@ -162,7 +228,7 @@ int results_update(int skip) {
         break;
     }
     draw();
-    show();
+    convert();
     return phase >= 5 ? rank : -1;    /* como el original: posa tras el bono perfecto */
 }
 int results_done(void) { return phase == 6; }

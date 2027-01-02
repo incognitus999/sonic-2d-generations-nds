@@ -31,6 +31,13 @@ static int oamN;
 #include "results.h"
 static int camLook = 0;
 static int finished = 0;
+// ---- secuencia de meta: 1 = anillo frenando, 2 = fundido a blanco, 3 = resultados ----
+#define GOAL_SPIN   120     // cuadros que el anillo tarda en detenerse
+#define GOAL_WHITE  132     // el anillo queda quieto un instante y empieza el destello
+#define FLASH_UP    20      // destello medido en el video: sube en 0,33 s...
+#define FLASH_DOWN  24      // ...y baja en 0,40 s, sin pausa en blanco
+#define RES_ZOOM    1       // los resultados se ven al 75%
+static int goalT = 0, goalAng = 0, playZoom = 0, musicOn = 1;
 static int dieT = 0;
 
 // ---- sprites de los objetos extra: 4 huecos de 2 KB que se rellenan con lo que se ve ----
@@ -275,12 +282,6 @@ static void drawExtra(const Extra *e, int q, int camx, int camy) {
 
 // ---- resultados al cruzar la meta (ver results.c) ----
 static int died = 0;                     // sin muertes hay bono perfecto
-static void restoreBottom(void) {
-    dmaCopy(bottom_bg_pal, BG_PALETTE_SUB, 480);
-    dmaCopy(bottom_bg_data, bgGetGfxPtr(7), 256 * 192);
-    hud_redraw_bar();
-}
-
 // tramo que le toca a una posicion (con los cambios en la mitad de las zonas compartidas)
 static int segFor(int nx) {
     for (int i = 0; i < NUM_SEGS - 1; i++) if (nx < seg_swap[i]) return i;
@@ -317,7 +318,7 @@ int main(int argc, char **argv) {
     }
 
     STEP("1 consola");
-    videoSetMode(MODE_0_2D | DISPLAY_BG0_ACTIVE | DISPLAY_BG1_ACTIVE | DISPLAY_BG2_ACTIVE |
+    videoSetMode(MODE_3_2D | DISPLAY_BG0_ACTIVE | DISPLAY_BG1_ACTIVE | DISPLAY_BG2_ACTIVE |
                  DISPLAY_SPR_ACTIVE | DISPLAY_SPR_1D_LAYOUT);
     vramSetBankA(VRAM_A_MAIN_BG_0x06000000);   // fondos: bancos A y B (256 KB)
     vramSetBankB(VRAM_B_MAIN_BG_0x06020000);
@@ -327,7 +328,9 @@ int main(int argc, char **argv) {
     for (int L = 0; L < 3; L++) {
         bgId[L] = bgInit(L, BgType_Text8bpp, BgSize_T_512x512, L * 4, 2 + L * 4);
         mapPtr[L] = (u16 *)bgGetMapPtr(bgId[L]);
+        bgSetPriority(bgId[L], 1);          // la capa 3 (meta y resultados) queda delante
     }
+    results_init();
 
     STEP("3 fondos");
     oamInit(&oamMain, SpriteMapping_1D_128, true);   /* paso de 128 bytes (bancos E y G), paletas extendidas */
@@ -377,6 +380,7 @@ int main(int argc, char **argv) {
         scanKeys();
         u32 h = keysHeld(), d = keysDown();
         unsigned in = 0, pr = 0;
+        int resStart = (d & KEY_START) != 0;
         if (h & KEY_LEFT)  in |= IN_LEFT;
         if (h & KEY_RIGHT) in |= IN_RIGHT;
         if (h & KEY_DOWN)  in |= IN_DOWN;
@@ -392,11 +396,14 @@ int main(int argc, char **argv) {
         }
         if (finished) {                                  // en la meta Sonic frena solo
             in = pr = 0;
-            if ((d & KEY_START) && results_done()) {
+            if ((d & KEY_START) && finished == 3 && results_done()) {
                 finished = 0;
+                results_hide();
+                if (scaleIdx != playZoom) { scaleIdx = playZoom; applyScale(scaleIdx); }
+                if (!musicOn) { music_start(); musicOn = 1; }
                 player_init(&pl); entities_init(); extras_init(); setpieces_init(); hud_reset();
                 camLook = 0; camSnap(0); hudPage = 0; died = 0;
-                restoreBottom(); drawPage();
+                hud_redraw_bar(); drawPage();
                 activateSegment(segFor(NAT_START_X));
             }
             d = 0;
@@ -405,17 +412,25 @@ int main(int argc, char **argv) {
         if (!finished && (d & KEY_START)) warpAhead(&pl);
 
         STAGE("fisica");
-        if (!pl.dead) {
+        if (finished) {
+            player_update(&pl, 0, 0);
+            if (finished < 3) {                          // frena y se queda pasado el anillo
+                int stop = (ent_checks[NUM_WAYPOINTS - 1][0] + 130) << 8;
+                if (pl.ground) pl.xs -= pl.xs / 12;
+                if (pl.x > stop) { pl.x = stop; pl.xs = 0; }
+            }
+        } else if (!pl.dead) {
             player_update(&pl, in, pr);
             STAGE("entidades");
             entities_update(&pl);
             extras_update(&pl);
             setpieces_update(&pl, (lastCamY + 192) * 4 / scales[scaleIdx].q);
         }
-        if (!finished && (pl.x >> 8) >= ent_checks[NUM_WAYPOINTS - 1][0] - 24) {
-            finished = 1; sfx_play(SFX_RING); hudPage = 2; d &= ~KEY_START;
-            results_start(hud_frames(), pl.rings, g_redRings, !died);
-            pl.rank = -1;
+        if (!finished && !pl.dead && (pl.x >> 8) >= ent_checks[NUM_WAYPOINTS - 1][0] - 24) {
+            finished = 1; goalT = 0; playZoom = scaleIdx; d = 0;
+            goalAng = 0;                         // el giro termina justo con el anillo de frente
+            for (int k = 1; k < GOAL_SPIN; k++) goalAng -= 16 + k * 48 / GOAL_SPIN;
+            pl.boost = 0; sfx_boost_loop(0); sfx_goal_loop(1);
         }
         if (pl.dead && ++dieT < 45) player_die_pose(&pl); // se ve la pose de derrota antes de reaparecer
         else if (pl.dead) {                              // reaparece en una posicion segura reciente
@@ -423,7 +438,25 @@ int main(int argc, char **argv) {
             activateSegment(segFor(pl.x >> 8));
         }
 
-        if (finished) pl.rank = results_update((d & KEY_START) != 0);
+        if (finished && finished < 3) {
+            if (++goalT == GOAL_SPIN) { sfx_goal_loop(0); sfx_play(SFX_GOALRING); }
+            if (goalT == GOAL_WHITE) { finished = 2; music_stop(); musicOn = 0; }
+            if (goalT >= GOAL_WHITE) setBrightness(1, (goalT - GOAL_WHITE) * 16 / FLASH_UP);
+            if (goalT == GOAL_WHITE + FLASH_UP) {            // todo blanco: se cambia la escena sin que se note
+                finished = 3; goalT = 0;
+                results_hide();
+                if (scaleIdx != RES_ZOOM) { scaleIdx = RES_ZOOM; applyScale(scaleIdx); }
+                int gx = ent_checks[NUM_WAYPOINTS - 1][0], gy = ent_checks[NUM_WAYPOINTS - 1][1];
+                pl.x = (gx - 88) << 8; pl.y = (gy + 20) << 8;     // objEngineFinishPosition del .gmk
+                pl.xs = pl.ys = 0; pl.faceLeft = 0; pl.rot = 0; pl.look = 0; pl.grind = pl.trick = 0; pl.invinc = 0;
+                activateSegment(segFor(gx));
+                results_start(hud_frames(), pl.rings, g_redRings, !died);
+                pl.rank = -1;
+            }
+        } else if (finished == 3) {
+            if (goalT <= FLASH_DOWN) { setBrightness(1, 16 - goalT * 16 / FLASH_DOWN); goalT++; }
+            pl.rank = results_update(resStart);     // la interfaz entra mientras se apaga el destello
+        }
 
         STAGE("tramos");
         // ---- cambio / precarga de tramos ----
@@ -471,6 +504,30 @@ int main(int argc, char **argv) {
         if (camx < 0) camx = 0;
         if (camy > s->h - 192) camy = s->h - 192;
         if (camy < 0) camy = 0;
+        {   // en la meta la camara se fija en el anillo; en los resultados, en un encuadre fijo
+            static int lockX;
+            int gx = ent_checks[NUM_WAYPOINTS - 1][0], gy = ent_checks[NUM_WAYPOINTS - 1][1];
+            if (!finished) lockX = camx;
+            else if (finished < 3) {            // en vertical sigue a Sonic
+                int tx = ((gx * q) >> 2) - 120;
+                if (tx > s->w - 256) tx = s->w - 256;
+                lockX += (tx - lockX) / 8; camx = lockX;
+            } else {
+                camx = (((gx - 8) * q) >> 2) - 128;
+                camy = (((gy + 22 + NAT_FOOT) * q) >> 2) - 166;  // el suelo queda en la fila 166
+                if (camx > s->w - 256) camx = s->w - 256;
+                if (camy > s->h - 192) camy = s->h - 192;
+            }
+            if (finished && finished < 3) {
+                int stopT = goalT - GOAL_SPIN;
+                if (stopT < 0) goalAng += 16 + (-stopT) * 48 / GOAL_SPIN;        // gira cada vez mas lento
+                else goalAng = 0;                                                 // quieto y de frente
+                int size = 256;
+                for (int i = 0; i < goalT - GOAL_WHITE - 8; i++) size = size * 239 / 256;   // se encoge ya en el destello
+                results_goal(((gx * q) >> 2) - camx, ((gy * q) >> 2) - camy, q,
+                             stopT < 0 ? ((goalAng + 64000) >> 6) % 10 : 0, size, stopT);
+            }
+        }
 
         int tx0 = camx >> 3, ty0 = camy >> 3;
         if (tx0 != prevTx || ty0 != prevTy) {
@@ -533,8 +590,11 @@ int main(int argc, char **argv) {
             if (pct < 0) pct = 0;
             if (pct > 100) pct = 100;
             hud_tick(finished);
-            oamN = hud_draw(1, pl.rings, pl.gauge, pl.boost);
-            oamN = trick_draw(oamN, &pl);
+            if (finished == 3) oamN = 1;                 // resultados: solo Sonic
+            else {
+                oamN = hud_draw(1, pl.rings, pl.gauge, pl.boost);
+                oamN = trick_draw(oamN, &pl);
+            }
             hud_bottom(hudPage == 0, pct);
         }
         if (pl.boost || pl.grind == 3) {   // aura del boost (o de la subida por riel), detras de Sonic
@@ -554,25 +614,27 @@ int main(int argc, char **argv) {
             } else
                 drawSprite(g, gfx, pl.x >> 8, pl.y >> 8, q, camx, camy, pl.faceLeft);
         }
-        for (int i = 0; i < NUM_RINGS; i++)
-            if (!g_rings[i].taken)
-                drawSprite(&s->g[G_RING], gfxRing[(g_tick >> 2) & 7], g_rings[i].x, g_rings[i].y, q, camx, camy, 0);
-        for (int i = 0; i < NUM_SPRINGS; i++)
-            drawSprite(&s->g[G_SPRING], gfxSpring[g_springs[i].timer > 0 ? 1 : 0], g_springs[i].x, g_springs[i].y, q, camx, camy, 0);
-        for (int i = 0; i < NUM_MOTOS; i++)
-            if (g_motos[i].alive)
-                drawSprite(&s->g[G_MOTO], gfxMoto[0], g_motos[i].x8 >> 8, g_motos[i].y8 >> 8, q, camx, camy, g_motos[i].xs < 0);
-        for (int i = 0; i < NUM_BADS; i++) {
-            const BadE *b = &g_bads[i];
-            if (!b->alive) continue;
-            if (b->type == 0) drawSprite(&s->g[G_CHOPPER], gfxChopper[(b->ys != 0) ? 1 : 0], b->x8 >> 8, b->y8 >> 8, q, camx, camy, 0);
-            else if (b->type == 1) drawSprite(&s->g[G_BUZZER], gfxBuzzer[(g_tick >> 2) & 1], b->x8 >> 8, b->y8 >> 8, q, camx, camy, b->dir < 0);
-            else drawSprite(&s->g[G_SPINNER], gfxSpinner[(g_tick >> 3) & 3], b->x8 >> 8, b->y8 >> 8, q, camx, camy, 0);
+        if (finished != 3) {
+            for (int i = 0; i < NUM_RINGS; i++)
+                if (!g_rings[i].taken)
+                    drawSprite(&s->g[G_RING], gfxRing[(g_tick >> 2) & 7], g_rings[i].x, g_rings[i].y, q, camx, camy, 0);
+            for (int i = 0; i < NUM_SPRINGS; i++)
+                drawSprite(&s->g[G_SPRING], gfxSpring[g_springs[i].timer > 0 ? 1 : 0], g_springs[i].x, g_springs[i].y, q, camx, camy, 0);
+            for (int i = 0; i < NUM_MOTOS; i++)
+                if (g_motos[i].alive)
+                    drawSprite(&s->g[G_MOTO], gfxMoto[0], g_motos[i].x8 >> 8, g_motos[i].y8 >> 8, q, camx, camy, g_motos[i].xs < 0);
+            for (int i = 0; i < NUM_BADS; i++) {
+                const BadE *b = &g_bads[i];
+                if (!b->alive) continue;
+                if (b->type == 0) drawSprite(&s->g[G_CHOPPER], gfxChopper[(b->ys != 0) ? 1 : 0], b->x8 >> 8, b->y8 >> 8, q, camx, camy, 0);
+                else if (b->type == 1) drawSprite(&s->g[G_BUZZER], gfxBuzzer[(g_tick >> 2) & 1], b->x8 >> 8, b->y8 >> 8, q, camx, camy, b->dir < 0);
+                else drawSprite(&s->g[G_SPINNER], gfxSpinner[(g_tick >> 3) & 3], b->x8 >> 8, b->y8 >> 8, q, camx, camy, 0);
+            }
+            exTick++;
+            for (int i = 0; i < EX_COUNT; i++)
+                if (!g_extras[i].gone) drawExtra(&g_extras[i], q, camx, camy);
+            oamN = setpieces_draw(oamN, q, camx, camy);   // al final: queda detras de Sonic y objetos
         }
-        exTick++;
-        for (int i = 0; i < EX_COUNT; i++)
-            if (!g_extras[i].gone) drawExtra(&g_extras[i], q, camx, camy);
-        oamN = setpieces_draw(oamN, q, camx, camy);   // al final: queda detras de Sonic y objetos
         oamClear(&oamMain, oamN, 128 - oamN);
 
         if (!finished && (g_tick & 3) == 0) {
@@ -581,6 +643,7 @@ int main(int argc, char **argv) {
 
         STAGE("vblank");
         swiWaitForVBlank();
+        results_present();
         bgUpdate();
         oamUpdate(&oamMain);
         oamUpdate(&oamSub);

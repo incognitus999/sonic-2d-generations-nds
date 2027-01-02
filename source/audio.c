@@ -12,16 +12,27 @@ void sfx_play(int id) {
 }
 void sfx_boost_loop(int on) { if (g_audio_on) soundKill(on); }
 void music_start(void) {}
+void music_stop(void) {}
+void sfx_goal_loop(int on) { (void)on; }
 #elif defined(NO_SOUND)
 void audio_init(void) {}
 void sfx_play(int id) { (void)id; }
 void sfx_boost_loop(int on) { (void)on; }
 void music_start(void) {}
+void music_stop(void) {}
+void sfx_goal_loop(int on) { (void)on; }
 #else
 
 static int boostChan = -1;
 /* volumen de cada efecto (0-127), en el orden de sfx.h: salto, anillo, resorte, homing, stomp, aterrizaje, boost, boost(bucle), enemigo, dano */
-static const unsigned char sfxVolume[NUM_SFX] = { 100, 62, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 70, 110, 120 };
+static const unsigned char sfxVolume[NUM_SFX] = { 100, 62, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 70, 110, 120, 90, 110 };
+static int musicChan = -1, goalChan = -1;
+void sfx_goal_loop(int on) {
+    const SfxInfo *s = &sfx_table[SFX_GOALLOOP];
+    if (on && goalChan < 0) goalChan = soundPlaySample(s->data, SoundFormat_ADPCM, s->size, s->freq, 90, 64, true, 1);
+    else if (!on && goalChan >= 0) { soundKill(goalChan); goalChan = -1; }
+}
+void music_stop(void) { if (musicChan >= 0) soundKill(musicChan); musicChan = -1; }
 
 void audio_init(void) {
     soundEnable();
@@ -53,7 +64,7 @@ void music_start(void) {
     return;
 #else
     if (music_size > 0)
-        soundPlaySample(music_data, SoundFormat_ADPCM, music_size, music_freq, 75, 64, true, 1);
+        musicChan = soundPlaySample(music_data, SoundFormat_ADPCM, music_size, music_freq, 75, 64, true, 1);
 #endif
 }
 

@@ -8,8 +8,8 @@ exec(G_.split('# ---- Sonic:')[0])
 a = min(G_.index('def adpcm'), G_.index('def wav('))
 exec(G_[G_.rfind('\n# ----', 0, a):G_.index("src = open('assets/sfx")])
 
-K = 256 / 480                       # el original es de 480x272
-def scale(im, ox=0, oy=0):
+K = 0.6                              # interfaz rediseñada para 256x192 (el original es 480x272)
+def scale(im, ox=0, oy=0, K=K):
     return (im.resize((max(1, round(im.width*K)), max(1, round(im.height*K))), Image.LANCZOS),
             round(ox*K), round(oy*K))
 def res(n, f=0):
@@ -25,7 +25,7 @@ add('best', [res('sprite354', i) for i in range(2)])
 add('next', [res('sprite360')]); add('perfect', [res('sprite371')])
 for n, s in (('dtime', 'sprite361'), ('drings', 'sprite362'), ('dscore', 'sprite242_hudfont')):
     fr = sprite(s)[2]
-    add(n, [scale(fr[i]) for i in range(min(len(fr), 12))])
+    add(n, [scale(fr[i], 0, 8, 0.7) for i in range(min(len(fr), 12))])
 def text(t):
     im = Image.new('RGBA', (len(t)*7+4, 13)); q = ImageDraw.Draw(im); q.fontmode = '1'
     for dx in (0, 1, 2):
@@ -33,14 +33,13 @@ def text(t):
     q.text((1, 1), t, fill=(255, 255, 255, 255))
     return (im.crop(im.getbbox()), 0, 0)
 add('hint', [text('START: jugar de nuevo')])
-# fondo: cielo en degradado con franjas diagonales
-bg = Image.new('RGBA', (256, 192)); q = ImageDraw.Draw(bg)
-for y in range(192): q.line((0, y, 255, y), fill=(20, 60+y//2, 130+y//3, 255))
-for x in range(-192, 256, 40): q.polygon([(x, 192), (x+192, 0), (x+206, 0), (x+14, 192)], fill=(30, 100, 180, 255))
-add('bg', [(bg, 0, 0)])
+add('score', [text('SCORE')]); add('pts', [text('PT(S)')])
+# anillo de meta a tamano original (se escala segun el zoom)
+gx, gy, gf = sprite('sprGoalRing')
+add('goal', [(f, gx, gy) for f in gf])
 # paleta comun
 pix = [p[:3] for _, l in items for im, _x, _y in l for p in im.getdata() if p[3] > 110]
-s = Image.new('RGB', (len(pix), 1)); s.putdata(pix); P = s.quantize(255, dither=0).getpalette()[:765]
+s = Image.new('RGB', (len(pix), 1)); s.putdata(pix); P = s.quantize(252, dither=0).getpalette()[:756]   # 253..255: colores fijos de results.c
 cols = [tuple(P[i:i+3]) for i in range(0, len(P), 3)]
 cache = {}
 def idx(p):
@@ -69,3 +68,12 @@ if 'sfx_13' not in src:
         head += 'const unsigned char sfx_%d[%d] __attribute__((aligned(4))) = {\n%s\n};\n' % (n, len(b), ','.join(map(str, b)))
         rows += '  { sfx_%d, %d, 11025, 0 },\n' % (n, len(b))
     open('assets/sfx_data.c', 'w').write(head + 'const SfxInfo sfx_table[16] = {' + table.replace('};', rows + '};'))
+# sonidos 16 (anillo girando, en bucle) y 17 (anillo detenido)
+src = open('assets/sfx_data.c').read()
+if 'sfx_16' not in src:
+    head, table = src.split('const SfxInfo sfx_table[16] = {'); rows = ''
+    for n, name, loop in ((16, 'sndGoalLoop', 1), (17, 'sndGoalRing', 0)):
+        b = adpcm(wav(name))
+        head += 'const unsigned char sfx_%d[%d] __attribute__((aligned(4))) = {\n%s\n};\n' % (n, len(b), ','.join(map(str, b)))
+        rows += '  { sfx_%d, %d, 11025, %d },\n' % (n, len(b), loop)
+    open('assets/sfx_data.c', 'w').write(head + 'const SfxInfo sfx_table[18] = {' + table.replace('};', rows + '};'))

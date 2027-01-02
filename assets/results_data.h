@@ -17,4 +17,6 @@ extern const RImg res_dtime[12];
 extern const RImg res_drings[12];
 extern const RImg res_dscore[12];
 extern const RImg res_hint[1];
-extern const RImg res_bg[1];
+extern const RImg res_score[1];
+extern const RImg res_pts[1];
+extern const RImg res_goal[10];

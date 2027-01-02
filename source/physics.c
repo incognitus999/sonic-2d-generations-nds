@@ -284,7 +284,8 @@ static void animate(Player *p, int dir) {
         a = A_TRICK + p->trickPose; spd = sp3[p->trickPose];
     }
     else if (p->hang) SET(HANG);
-    else if (p->rank > 0 && still) { a = A_RANKA + p->rank - 1; spd = X_RANKA_SPD; }
+    else if (p->rank > 0 && still) { a = p->rank == 5 ? A_RANKS : A_RANKD - (p->rank - 1);   /* rank 1..5 = D C B A S */
+        spd = p->rank == 5 ? X_RANKS_SPD : X_RANKA_SPD; }
     else if (p->rank && p->ground && sp < 256) SET(RANKWAIT);
     else if (p->grind == 1) SET(GRIND);
     else if (p->grind == 2) { spd = 115; a = A_FAST; }
