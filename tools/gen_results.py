@@ -61,8 +61,24 @@ def palette(px):
     return cols + [(0, 0, 0)] * (252 - len(cols))
 def opaque(l): return [p[:3] for _, v in l for im, _x, _y in v for p in im.getdata() if p[3] > 110]
 # el bono perfecto se dibuja arriba: necesita copias con la paleta de arriba
-for n, src in (('tperfect', 'perfect'), ('tscore', 'score'), ('tpts', 'pts'), ('tdigits', 'dscore')):
+for n, src in (('tscore', 'score'), ('tpts', 'pts'), ('tdigits', 'dscore')):
     add(n, dict(items)[src])
+# letrero "Perfect Bonus": la letra a 1.3 y el fondo de alrededor aparte, mas pequeno
+def perfectSign(KB=0.95, KT=1.3):
+    ox, oy, fr = sprite('sprite371'); src = fr[0].convert('RGBA'); red = (255, 0, 0, 255)
+    box = (29, 17, 107, 33)                              # zona de las letras en el original
+    txt = src.crop(box)
+    splash = src.copy(); splash.paste(red, box)          # el fondo, sin las letras
+    base, bx, by = scale(splash, ox, oy, KB)
+    big_ = scale(txt, 0, 0, KT)[0]
+    px = round((box[0] + box[2]) / 2 * KB - big_.width / 2); py = round((box[1] + box[3]) / 2 * KB - big_.height / 2)
+    for y in range(big_.height):
+        for x in range(big_.width):
+            c = big_.getpixel((x, y))
+            if c[3] > 110 and not (c[0] > 180 and c[1] < 90 and c[2] < 90):   # solo letras, sin el rojo
+                base.putpixel((px + x, py + y), c)
+    return base, bx, by
+add('tperfect', [perfectSign()])
 tops = [it for i, it in enumerate(items) if i < bottom or it[0] in ('goal', 'tperfect', 'tscore', 'tpts', 'tdigits')]
 lows = [it for it in items if it not in tops]
 Pt = palette(opaque(tops)); Pb = palette(opaque(lows) * 3 + [p[:3] for p in bg])

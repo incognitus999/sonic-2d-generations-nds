@@ -21,9 +21,12 @@ extern const unsigned char bottom_bg_data[];
 static u8 fbTop[256 * 192] __attribute__((aligned(32)));
 static u8 fbLow[256 * 192] __attribute__((aligned(32)));
 static u8 *fb = fbTop;                     /* lienzo en el que se dibuja */
-static int subBg, lowShown, lowDirty;
+static int subBg, lowShown;
+static u8 oldTop[256 * 192], oldLow[256 * 192];   /* lo que ya hay en video */
+static int topY0 = 192, topY1, lowY0 = 192, lowY1;  /* filas pendientes de copiar */
+static u32 keyTop, keyLow;                         /* para no redibujar si nada cambia */
 static u16 out[256 * 192] __attribute__((aligned(32)));
-static int bg3, dirty;
+static int bg3;
 static int phase, t, tick, goalCs, ringsLeft, ringsShown, total, bonusSecs, timeCs, rank, perfect, grow;
 static int bestTotal, bestRings, bestCs = 1 << 30, newTotal, newRings, newTime;
 
@@ -32,14 +35,19 @@ static void blit(const RImg *m, int x, int y, int sc) {
     if (sc <= 0) return;
     int w = (m->w * sc) >> 8, h = (m->h * sc) >> 8;
     x -= (m->ox * sc) >> 8; y -= (m->oy * sc) >> 8;
-    for (int j = 0; j < h; j++) {
-        int dy = y + j;
-        if (dy < 0 || dy >= 192) continue;
-        const u8 *src = m->px + ((j << 8) / sc) * m->w;
-        for (int i = 0; i < w; i++) {
-            int dx = x + i;
-            u8 c = src[(i << 8) / sc];
-            if (c && dx >= 0 && dx < 256) fb[dy * 256 + dx] = c;
+    int i0 = x < 0 ? -x : 0, i1 = x + w > 256 ? 256 - x : w;
+    int j0 = y < 0 ? -y : 0, j1 = y + h > 192 ? 192 - y : h;
+    if (i0 >= i1 || j0 >= j1) return;
+    u32 step = (256u << 16) / sc;                 /* paso en 16.16: una sola division */
+    for (int j = j0; j < j1; j++) {
+        u8 *dst = fb + (y + j) * 256 + x;
+        if (sc == 256) {
+            const u8 *src = m->px + j * m->w;
+            for (int i = i0; i < i1; i++) { u8 c = src[i]; if (c) dst[i] = c; }
+        } else {
+            const u8 *src = m->px + ((j * step) >> 16) * m->w;
+            u32 u = i0 * step;
+            for (int i = i0; i < i1; i++, u += step) { u8 c = src[u >> 16]; if (c) dst[i] = c; }
         }
     }
 }
@@ -83,13 +91,13 @@ static void drawTop(int slide) {
     memset(fbTop, 0, sizeof fbTop);
     blit(res_title, -slide, 0, 256);
     blit(res_deco, 256 + slide, 48, 256);
+    if (phase == 5 && perfect) blit(res_tperfect, 140, 62, 256);
     if (phase >= 4) {
         blit(&res_badge[0], RX, RY, grow);
         blit(&res_ring[(tick / 7) % 3], RX, RY, 256);
         blit(&res_badge[rank], RX, RY, 512 - grow);
         blit(&res_badge[6], RX, RY, grow);
     }
-    if (phase == 5 && perfect) blit(res_tperfect, 119, 60, 256);
     if (phase == 6 && perfect && t < 200) {           /* puntos ganados por el bono perfecto */
         box(51, 39, 136, 44, 253);
         box(53, 41, 132, 40, 255);
@@ -134,32 +142,58 @@ static void drawBottom(int slide) {
     }
     if (phase == 6) blit(res_hint, (256 - res_hint[0].w) / 2, 179, 256);
 }
+static u32 mix(u32 k, u32 v) { return (k ^ v) * 16777619u; }
+/* marca las filas de cv que difieren de old */
+static void diffRows(const u8 *cv, u8 *old, int *y0, int *y1) {
+    for (int y = 0; y < 192; y++) {
+        if (!memcmp(cv + y * 256, old + y * 256, 256)) continue;
+        memcpy(old + y * 256, cv + y * 256, 256);
+        if (y < *y0) *y0 = y;
+        if (y + 1 > *y1) *y1 = y + 1;
+    }
+}
+/* pasa el dibujo de arriba de 8 bits a color directo (0 = transparente), solo lo que cambio */
+static void convert(void) {
+    for (int y = 0; y < 192; y++) {
+        const u8 *src = fbTop + y * 256;
+        if (!memcmp(src, oldTop + y * 256, 256)) continue;
+        memcpy(oldTop + y * 256, src, 256);
+        u16 *dst = out + y * 256;
+        for (int i = 0; i < 256; i++) { u8 c = src[i]; dst[i] = c ? res_pal[c] : 0; }
+        DC_FlushRange(dst, 512);
+        if (y < topY0) topY0 = y;
+        if (y + 1 > topY1) topY1 = y + 1;
+    }
+}
 static void draw(void) {
     int sc = phase == 0 ? t * 256 / 12 : 256;
     if (sc > 256) sc = 256;
     int slide = (256 - sc) / 2;     /* la interfaz entra desde los lados */
-    drawTop(slide);
-    drawBottom(slide);
-    DC_FlushRange(fbLow, sizeof fbLow);
-    lowDirty = 1;
-}
-/* pasa el dibujo de 8 bits a color directo (0 = transparente) */
-static void convert(void) {
-    for (int i = 0; i < 256 * 192; i++) {
-        u8 c = fbTop[i];
-        out[i] = !c ? 0 : res_pal[c];
+    int shown = phase >= 4, box_ = phase == 6 && t < 200;
+    u32 k = mix(mix(mix(mix(2166136261u, slide), phase), total), box_);
+    u32 kt = mix(mix(mix(k, shown ? grow : 0), shown ? (tick / 7) % 3 : 0), rank);
+    u32 kl = mix(mix(mix(mix(k, timeCs), ringsShown), shown ? (tick / 19) & 1 : 0), rank);
+    if (kt != keyTop) { keyTop = kt; drawTop(slide); convert(); }
+    if (kl != keyLow) {
+        keyLow = kl; drawBottom(slide);
+        int y0 = 192, y1 = 0;
+        diffRows(fbLow, oldLow, &y0, &y1);
+        if (y1 > y0) {
+            DC_FlushRange(fbLow + y0 * 256, (y1 - y0) * 256);
+            if (y0 < lowY0) lowY0 = y0;
+            if (y1 > lowY1) lowY1 = y1;
+        }
     }
-    DC_FlushRange(out, sizeof out);
-    dirty = 1;
 }
 void results_present(void) {
-    if (lowDirty) {                                   /* pantalla de abajo (8 bits) */
-        dmaCopy(fbLow, bgGetGfxPtr(subBg), sizeof fbLow);
-        lowDirty = 0;
+    if (lowY1 > lowY0) {                              /* pantalla de abajo (8 bits) */
+        dmaCopy(fbLow + lowY0 * 256, (u8 *)bgGetGfxPtr(subBg) + lowY0 * 256, (lowY1 - lowY0) * 256);
+        lowY0 = 192; lowY1 = 0;
     }
-    if (!dirty) return;
-    dmaCopy(out, bgGetGfxPtr(bg3), sizeof out);
-    dirty = 0;
+    if (topY1 > topY0) {
+        dmaCopy(out + topY0 * 256, (u16 *)bgGetGfxPtr(bg3) + topY0 * 256, (topY1 - topY0) * 512);
+        topY0 = 192; topY1 = 0;
+    }
 }
 void results_init(int bottomBg) {
     subBg = bottomBg;
@@ -172,7 +206,10 @@ void results_init(int bottomBg) {
 void results_hide(void) {
     bgHide(bg3);
     dmaFillWords(0, bgGetGfxPtr(bg3), 256 * 192 * 2);
-    dirty = lowDirty = 0;
+    memset(oldTop, 0, sizeof oldTop);                 /* la capa quedo vacia */
+    memset(out, 0, sizeof out);
+    DC_FlushRange(out, sizeof out);
+    topY0 = lowY0 = 192; topY1 = lowY1 = 0;
     if (lowShown) {                                   /* devolver el fondo del nivel a la pantalla de abajo */
         dmaCopy(bottom_bg_pal, BG_PALETTE_SUB, 480);
         dmaCopy(bottom_bg_data, bgGetGfxPtr(subBg), 256 * 192);
@@ -207,8 +244,9 @@ void results_start(int frames, int rings, int redRings, int isPerfect) {
     bonusSecs = goalCs / 100; perfect = isPerfect;
     timeCs = 59999;                          /* 9:59.99 mientras se cuentan los anillos */
     go(0);
+    memset(oldLow, 0, sizeof oldLow);                 /* la primera vez se copia toda la pantalla de abajo */
+    keyTop = keyLow = 0;
     draw();
-    convert();
     videoSetModeSub(MODE_5_2D | DISPLAY_BG3_ACTIVE);  /* sin consola ni sprites */
     dmaCopy(res_subpal, BG_PALETTE_SUB, 512);
     lowShown = 1;
@@ -267,7 +305,6 @@ int results_update(int skip) {
         break;
     }
     draw();
-    convert();
     return phase >= 5 ? rank : -1;    /* como el original: posa tras el bono perfecto */
 }
 int results_done(void) { return phase == 6; }
